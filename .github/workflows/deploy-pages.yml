@@ -1,0 +1,53 @@
+name: Deploy Dual-Version GitHub Pages (v1 Root + v2 Subpath)
+
+on:
+  push:
+    branches:
+      - refactor/v2
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gh-pages-dual-deploy
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout refactor/v2
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies & build v2 static bundle
+        run: |
+          npm ci
+          npm run build
+
+      - name: Assemble dual-version site (main @ / + refactor/v2 @ /v2/) and push to gh-pages
+        run: |
+          SITE_DIR=$(mktemp -d)
+          git archive origin/main | tar -x -C "$SITE_DIR"
+          rm -rf "$SITE_DIR/.github" "$SITE_DIR/v2"
+          mkdir -p "$SITE_DIR/v2"
+          cp -r dist/. "$SITE_DIR/v2/"
+          touch "$SITE_DIR/.nojekyll"
+
+          cd "$SITE_DIR"
+          git init -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore(pages): deploy v2 preview at /v2/ while keeping main v1 at /"
+          git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages:gh-pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

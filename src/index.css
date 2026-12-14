@@ -1,0 +1,163 @@
+@import "tailwindcss";
+@import "@xterm/xterm/css/xterm.css";
+
+@layer base {
+  :root {
+    --bg-canvas: #eef2f6;
+    --bg-card: #ffffff;
+    --bg-card-header: rgba(248, 250, 252, 0.9);
+    --bg-inset: #f4f6f9;
+    --bg-input: #ffffff;
+    --bg-hover: #f1f5f9;
+    --border-card: rgba(15, 23, 42, 0.08);
+    --border-control: rgba(15, 23, 42, 0.13);
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #94a3b8;
+    --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.03);
+    --accent-teal: #0d9488;
+    --accent-orange: #ea580c;
+  }
+
+  .dark {
+    --bg-canvas: #06070a;
+    --bg-card: #0e1017;
+    --bg-card-header: rgba(18, 21, 30, 0.82);
+    --bg-inset: #131620;
+    --bg-input: #0a0c12;
+    --bg-hover: #191d2b;
+    --border-card: rgba(255, 255, 255, 0.07);
+    --border-control: rgba(255, 255, 255, 0.09);
+    --text-primary: #f1f5f9;
+    --text-secondary: #94a3b8;
+    --text-muted: #525e75;
+    --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --accent-teal: #2dd4bf;
+    --accent-orange: #fb923c;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI",
+      "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif;
+    letter-spacing: -0.01em;
+  }
+
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+}
+
+/* CRITICAL: Placed inside @layer components so Tailwind utility classes (e.g. pl-8, h-7) properly override! */
+@layer components {
+  .instrument-card {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-card);
+    box-shadow: var(--shadow-card);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+
+  .instrument-header {
+    height: 38px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background-color: var(--bg-card-header);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border-card);
+  }
+
+  .inst-input {
+    width: 100%;
+    height: 30px;
+    padding-left: 10px;
+    padding-right: 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    background-color: var(--bg-input);
+    border: 1px solid var(--border-control);
+    color: var(--text-primary);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .inst-input:focus {
+    outline: none;
+    border-color: rgba(45, 212, 191, 0.55);
+    box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.12);
+  }
+
+  .inst-input:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .inst-pill {
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 7px;
+    font-size: 11px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--border-control);
+    background-color: var(--bg-inset);
+    color: var(--text-secondary);
+    transition: all 0.15s ease;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .inst-pill:hover:not(:disabled) {
+    background-color: var(--bg-hover);
+    color: var(--text-primary);
+    border-color: rgba(148, 163, 184, 0.28);
+  }
+
+  .inst-pill-active {
+    background-color: rgba(45, 212, 191, 0.13);
+    border-color: rgba(45, 212, 191, 0.42);
+    color: var(--accent-teal);
+  }
+
+  .inst-pill-orange {
+    background-color: rgba(251, 146, 60, 0.14);
+    border-color: rgba(251, 146, 60, 0.45);
+    color: var(--accent-orange);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.2);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.38);
+}

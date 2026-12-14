@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+crates/elf-analyzer-wasm/target/
+packages/mcp-bridge/dist/
+packages/mcp-bridge/node_modules/
+*.log
+*.tsbuildinfo
+.DS_Store
