@@ -9,3 +9,6 @@ packages/mcp-bridge/node_modules/
 *.log
 *.tsbuildinfo
 .DS_Store
+packages/*/dist/
+packages/vscode-ext/media/plotter/
+packages/*/node_modules/

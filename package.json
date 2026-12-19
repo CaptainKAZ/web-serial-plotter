@@ -1,6 +1,6 @@
 {
   "name": "web-serial-plotter",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "description": "High-performance WebSerial & WebUSB/WebHID RTT oscilloscope, AresPlot MCU debugger, and WebMCP agent-ready workbench.",
@@ -12,7 +12,14 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "mcp:bridge": "node --experimental-strip-types packages/mcp-bridge/src/cli.ts"
+    "mcp:bridge": "node --experimental-strip-types packages/mcp-bridge/src/cli.ts",
+    "build:core": "tsc -p packages/core/tsconfig.json --noEmit",
+    "build:ui": "tsc -p packages/ui/tsconfig.json --noEmit",
+    "build:web": "vite build packages/web --config packages/web/vite.config.ts",
+    "build:vscode-ext": "npm --prefix packages/vscode-ext run build",
+    "build:v3": "npm run build:core && npm run build:ui && npm run build:web && npm run build:vscode-ext",
+    "test:core": "cd packages/core && ../../node_modules/.bin/vitest run --config vitest.config.ts",
+    "test:vscode-ext": "node --test packages/vscode-ext/tests/backpressure.test.mjs"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.10.0",
@@ -44,5 +51,11 @@
     "vite": "^6.1.0",
     "vite-plugin-pwa": "^0.21.1",
     "vitest": "^3.0.5"
-  }
+  },
+  "workspaces": [
+    "packages/core",
+    "packages/ui",
+    "packages/web",
+    "packages/vscode-ext"
+  ]
 }

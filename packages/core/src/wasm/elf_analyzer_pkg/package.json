@@ -1,0 +1,20 @@
+{
+  "name": "elf_analyzer_wasm",
+  "type": "module",
+  "collaborators": [
+    "proton <zouyuanhaogz@hotmail.com>"
+  ],
+  "description": "WebAssembly & Rust library to parse ELF/DWARF variables and extract SEGGER RTT / RAM metadata.",
+  "version": "0.2.0",
+  "license": "MIT",
+  "files": [
+    "elf_analyzer_wasm_bg.wasm",
+    "elf_analyzer_wasm.js",
+    "elf_analyzer_wasm.d.ts"
+  ],
+  "main": "elf_analyzer_wasm.js",
+  "types": "elf_analyzer_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

@@ -1,0 +1,125 @@
+{
+  "name": "serial-plotter-vscode",
+  "publisher": "captainkaz",
+  "version": "3.0.0",
+  "displayName": "ARES Serial & RTT Plotter",
+  "description": "High-performance Universal VS Code oscilloscope, SWD/RTT debugger, and AresPlot workbench supporting Desktop Node and Web Browser Worker hosts.",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Debuggers",
+    "Visualization",
+    "Other"
+  ],
+  "main": "./dist/node/extension.js",
+  "browser": "./dist/web/extension.js",
+  "types": "./src/api.ts",
+  "activationEvents": [
+    "onCommand:serialPlotter.open",
+    "onCommand:serialPlotter.loadElf",
+    "onCommand:serialPlotter.connectRtt"
+  ],
+  "capabilities": {
+    "virtualWorkspaces": {
+      "supported": true,
+      "description": "Works in vscode.dev / Browser Worker environments using external stream API and BroadcastChannel."
+    },
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Visualization and external stream ingestion remain available in untrusted workspaces."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "serialPlotter.open",
+        "title": "Open Workbench",
+        "category": "ARES Plotter",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "serialPlotter.loadElf",
+        "title": "Load ELF Symbols",
+        "category": "ARES Plotter",
+        "icon": "$(file-binary)"
+      },
+      {
+        "command": "serialPlotter.connectRtt",
+        "title": "Connect RTT",
+        "category": "ARES Plotter",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "serialPlotter.exportCsv",
+        "title": "Export CSV",
+        "category": "ARES Plotter",
+        "icon": "$(export)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "serial-plotter",
+          "title": "ARES Plotter",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "serial-plotter": [
+        {
+          "id": "serialPlotter.sidebar",
+          "name": "Workbench Controls"
+        }
+      ]
+    },
+    "menus": {
+      "editor/title": [
+        {
+          "command": "serialPlotter.open",
+          "group": "navigation",
+          "when": "!isInDiffEditor"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "serialPlotter.open",
+          "when": "view == serialPlotter.sidebar",
+          "group": "navigation@1"
+        },
+        {
+          "command": "serialPlotter.loadElf",
+          "when": "view == serialPlotter.sidebar",
+          "group": "navigation@2"
+        },
+        {
+          "command": "serialPlotter.connectRtt",
+          "when": "view == serialPlotter.sidebar",
+          "group": "navigation@3"
+        },
+        {
+          "command": "serialPlotter.exportCsv",
+          "when": "view == serialPlotter.sidebar",
+          "group": "navigation@4"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "serialPlotter.loadElf",
+          "when": "resourceExtname == .elf || resourceExtname == .axf",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "npm run build:ext && npm run build:webview",
+    "build:ext": "node ./scripts/build-ext.mjs",
+    "build:webview": "node ../../node_modules/vite/bin/vite.js build --config vite.config.webview.ts",
+    "typecheck": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json --noEmit",
+    "typecheck:webview": "node ../../node_modules/typescript/bin/tsc -p tsconfig.webview.json --noEmit",
+    "test": "node --test ./tests/backpressure.test.mjs"
+  }
+}

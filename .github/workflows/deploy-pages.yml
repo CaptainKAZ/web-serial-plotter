@@ -1,23 +1,25 @@
-name: Deploy Dual-Version GitHub Pages (v1 Root + v2 Subpath)
+name: Deploy Multi-Version GitHub Pages (v1 Root + /v2/ + /v3/)
 
 on:
   push:
     branches:
       - refactor/v2
+      - refactor/v3
+      - main
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: gh-pages-dual-deploy
+  group: gh-pages-multi-deploy
   cancel-in-progress: true
 
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout refactor/v2
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -28,18 +30,28 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Install dependencies & build v2 static bundle
+      - name: Install dependencies & build v2 and v3 standalone bundles
         run: |
           npm ci
           npm run build
+          npx --no-install vite build packages/web --config packages/web/vite.config.ts
 
-      - name: Assemble dual-version site (main @ / + refactor/v2 @ /v2/) and push to gh-pages
+      - name: Assemble multi-version site (v1 @ / + v2 @ /v2/ + v3 @ /v3/) and push to gh-pages
         run: |
           SITE_DIR=$(mktemp -d)
           git archive origin/main | tar -x -C "$SITE_DIR"
-          rm -rf "$SITE_DIR/.github" "$SITE_DIR/v2"
+          rm -rf "$SITE_DIR/.github" "$SITE_DIR/v2" "$SITE_DIR/v3"
+
           mkdir -p "$SITE_DIR/v2"
-          cp -r dist/. "$SITE_DIR/v2/"
+          if [ -d dist ]; then
+            cp -r dist/. "$SITE_DIR/v2/"
+          fi
+
+          mkdir -p "$SITE_DIR/v3"
+          if [ -d packages/web/dist ]; then
+            cp -r packages/web/dist/. "$SITE_DIR/v3/"
+          fi
+
           touch "$SITE_DIR/.nojekyll"
 
           cd "$SITE_DIR"
@@ -47,7 +59,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "chore(pages): deploy v2 preview at /v2/ while keeping main v1 at /"
+          git commit -m "chore(pages): deploy v3 standalone at /v3/ while keeping v1 at / and v2 at /v2/"
           git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages:gh-pages
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

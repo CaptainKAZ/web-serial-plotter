@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@plotter/ui": ["../ui/src/index.ts"],
+      "@plotter/ui/*": ["../ui/src/*"],
+      "@plotter/core": ["../core/src/index.ts"],
+      "@plotter/core/*": ["../core/src/*"]
+    }
+  },
+  "include": [
+    "src/api.ts",
+    "src/backpressure.ts",
+    "src/webview-entry.tsx"
+  ]
+}
