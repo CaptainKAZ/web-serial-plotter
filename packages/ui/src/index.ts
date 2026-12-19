@@ -1,6 +1,16 @@
 export { PlotterWorkbench, type PlotterWorkbenchProps } from './PlotterWorkbench';
 export { appController } from './controller';
 export {
+  SinglePanelProvider,
+  useSinglePanel,
+  type SinglePanelContextValue,
+  type SinglePanelProviderProps,
+} from './context/SinglePanelContext';
+export {
+  aresLogoDark,
+  aresLogoLight,
+} from './assets/logos';
+export {
   useAppStore,
   useT,
   setCustomStateStorage,
@@ -29,6 +39,10 @@ export type {
   HostBridgeTransportAdapter,
   PlotterHostBridge,
   PlotterWorkbenchApi,
+  DecodedBatchPayload,
+  RingBufferSnapshot,
+  RemoteWorkbenchAction,
+  RemoteActionRequest,
   FftReport,
   FftChannelReport,
   FftPeak,

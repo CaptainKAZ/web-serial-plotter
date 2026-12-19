@@ -17,9 +17,17 @@
   "browser": "./dist/web/extension.js",
   "types": "./src/api.ts",
   "activationEvents": [
+    "onView:serialPlotter.sidebar",
     "onCommand:serialPlotter.open",
+    "onCommand:serialPlotter.openPlot",
+    "onCommand:serialPlotter.openTerminal",
+    "onCommand:serialPlotter.openQuat",
+    "onCommand:serialPlotter.openXy",
+    "onCommand:serialPlotter.openXyz",
+    "onCommand:serialPlotter.openFft",
     "onCommand:serialPlotter.loadElf",
-    "onCommand:serialPlotter.connectRtt"
+    "onCommand:serialPlotter.connectRtt",
+    "onCommand:serialPlotter.exportCsv"
   ],
   "capabilities": {
     "virtualWorkspaces": {
@@ -35,7 +43,43 @@
     "commands": [
       {
         "command": "serialPlotter.open",
-        "title": "Open Workbench",
+        "title": "Open Default Instruments",
+        "category": "ARES Plotter",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "serialPlotter.openPlot",
+        "title": "Open Waveform Scope",
+        "category": "ARES Plotter",
+        "icon": "$(graph-line)"
+      },
+      {
+        "command": "serialPlotter.openTerminal",
+        "title": "Open Stream Terminal",
+        "category": "ARES Plotter",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "serialPlotter.openQuat",
+        "title": "Open 3D Attitude",
+        "category": "ARES Plotter",
+        "icon": "$(symbol-class)"
+      },
+      {
+        "command": "serialPlotter.openXy",
+        "title": "Open XY Trajectory",
+        "category": "ARES Plotter",
+        "icon": "$(compass)"
+      },
+      {
+        "command": "serialPlotter.openXyz",
+        "title": "Open 3D Trajectory",
+        "category": "ARES Plotter",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "serialPlotter.openFft",
+        "title": "Open FFT Spectrum",
         "category": "ARES Plotter",
         "icon": "$(pulse)"
       },
@@ -71,7 +115,8 @@
       "serial-plotter": [
         {
           "id": "serialPlotter.sidebar",
-          "name": "Workbench Controls"
+          "type": "webview",
+          "name": "Control & Tuning"
         }
       ]
     },
@@ -90,19 +135,24 @@
           "group": "navigation@1"
         },
         {
-          "command": "serialPlotter.loadElf",
+          "command": "serialPlotter.openPlot",
           "when": "view == serialPlotter.sidebar",
           "group": "navigation@2"
         },
         {
-          "command": "serialPlotter.connectRtt",
+          "command": "serialPlotter.loadElf",
           "when": "view == serialPlotter.sidebar",
           "group": "navigation@3"
         },
         {
-          "command": "serialPlotter.exportCsv",
+          "command": "serialPlotter.connectRtt",
           "when": "view == serialPlotter.sidebar",
           "group": "navigation@4"
+        },
+        {
+          "command": "serialPlotter.exportCsv",
+          "when": "view == serialPlotter.sidebar",
+          "group": "navigation@5"
         }
       ],
       "explorer/context": [

@@ -1,5 +1,7 @@
 export type PlotterTheme = 'dark' | 'light';
 
+export type PlotterPanelId = 'sidebar' | 'plot' | 'terminal' | 'quat' | 'xy' | 'xyz' | 'fft';
+
 export interface BackpressureStats {
   inFlightBatches: number;
   droppedRawBytes: number;
@@ -18,6 +20,7 @@ export interface LoadElfResult {
  */
 export interface SerialPlotterExtensionApi {
   openWorkbench(opts?: { viewColumn?: 'beside' | 'active'; autoConnectRtt?: boolean }): Promise<void>;
+  openPanel?(panelId: PlotterPanelId, opts?: { viewColumn?: 'beside' | 'active' }): Promise<void>;
   loadElf(elfBytes: Uint8Array, fileName: string): Promise<{ rttAddress: number | null; symbolCount: number }>;
   ingestExternalStream(chunk: Uint8Array, timestampMs?: number): void;
   suspendHardwareProbe(reason: string): Promise<void>;
@@ -31,22 +34,64 @@ export interface SerialPlotterExtensionApi {
   getStatus?(): Promise<{ connected: boolean; mode?: string; probeLocked?: boolean; elfLoaded?: string }>;
 }
 
+export interface EncodedDecodedBatch {
+  timestampsBase64: string;
+  valuesBase64: string;
+  frameCount: number;
+  channelCount: number;
+  rawStreamBase64?: string;
+  droppedRawBytes?: number;
+}
+
+export interface EncodedRingBufferSnapshot {
+  timestampsBase64: string;
+  valuesBase64: string;
+  frameCount: number;
+  channelCount: number;
+  physicalChannelCount: number;
+}
+
+export type RemoteActionName =
+  | 'startRecording'
+  | 'stopRecording'
+  | 'clearBuffers'
+  | 'clearBuffer'
+  | 'connect'
+  | 'disconnect';
+
 /**
  * Host -> Webview protocol messages.
- * High-throughput binary data is coalesced into compact Base64 frames (~1.33x overhead)
- * instead of raw Uint8Array JSON serialization (`{"0":1,"1":2,...}`).
  */
 export type HostToWebviewMessage =
   | {
       type: 'plotter:init';
       sessionId: string;
+      clientId: string;
+      panelId: PlotterPanelId;
+      leaderClientId: string;
+      isLeader: boolean;
       theme: PlotterTheme;
       broadcastChannel: string;
+      sharedState?: Record<string, unknown>;
       autoConnectRtt?: boolean;
     }
   | {
       type: 'plotter:theme';
       theme: PlotterTheme;
+    }
+  | {
+      type: 'plotter:leader-change';
+      leaderClientId: string;
+      isLeader: boolean;
+    }
+  | {
+      type: 'plotter:shared-state';
+      senderClientId: string;
+      patch: Record<string, unknown>;
+    }
+  | {
+      type: 'plotter:decoded-batch';
+      batch: EncodedDecodedBatch;
     }
   | {
       type: 'plotter:stream-batch';
@@ -65,7 +110,10 @@ export type HostToWebviewMessage =
         | 'exportCsv'
         | 'suspendHardwareProbe'
         | 'resumeHardwareProbe'
-        | 'invokeTool';
+        | 'invokeTool'
+        | 'exportSnapshot'
+        | 'importSnapshot'
+        | 'remoteAction';
       params: Record<string, unknown>;
     }
   | {
@@ -93,10 +141,29 @@ export type WebviewToHostMessage =
   | {
       type: 'plotter:ready';
       sessionId?: string;
+      clientId?: string;
+      panelId?: PlotterPanelId;
     }
   | {
       type: 'plotter:ack';
       seq: number;
+    }
+  | {
+      type: 'plotter:open-panel';
+      panelId: PlotterPanelId;
+    }
+  | {
+      type: 'plotter:shared-state';
+      patch: Record<string, unknown>;
+    }
+  | {
+      type: 'plotter:decoded-batch';
+      batch: EncodedDecodedBatch;
+    }
+  | {
+      type: 'plotter:remote-action';
+      action: RemoteActionName;
+      payload?: Record<string, unknown>;
     }
   | {
       type: 'plotter:rpc-response';
@@ -134,7 +201,7 @@ export interface PlotterSaveFileResult {
 }
 
 /**
- * Host bridge contract injected into `@plotter/ui`'s `<PlotterWorkbench hostMode="vscode" hostBridge={bridge} />`.
+ * Legacy host bridge contract kept for backward compatibility.
  */
 export interface PlotterHostBridge {
   readonly mode: 'vscode';
@@ -145,15 +212,4 @@ export interface PlotterHostBridge {
   onStreamChunk(listener: (chunk: Uint8Array, timestampMs: number) => void): () => void;
   saveFile(request: PlotterSaveFileRequest): Promise<PlotterSaveFileResult>;
   openElfDialog(): Promise<{ fileName: string; bytes: Uint8Array } | null>;
-  persistState<T>(state: T): void;
-  restoreState<T>(): T | undefined;
-  registerRpcHandlers(handlers: {
-    loadElf?: (elfBytes: Uint8Array, fileName: string) => Promise<LoadElfResult>;
-    connectRtt?: () => Promise<unknown>;
-    exportCsv?: () => Promise<unknown>;
-    suspendHardwareProbe?: (reason: string) => Promise<void>;
-    resumeHardwareProbe?: () => Promise<void>;
-    invokeTool?: (toolName: string, args: Record<string, unknown>) => Promise<unknown>;
-  }): () => void;
-  notifyReady(): void;
 }

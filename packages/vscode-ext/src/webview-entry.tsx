@@ -1,14 +1,22 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import {
+  appController,
   PlotterWorkbench,
+  type DecodedBatchPayload,
   type HostBridgeStreamPacket,
+  type PanelId,
   type PlotterHostBridge as UiPlotterHostBridge,
   type PlotterWorkbenchApi,
+  type RemoteActionRequest,
+  type RingBufferSnapshot,
 } from '@plotter/ui';
 import '@plotter/ui/index.css';
 import type {
+  EncodedDecodedBatch,
+  EncodedRingBufferSnapshot,
   HostToWebviewMessage,
+  PlotterPanelId,
   PlotterTheme,
   WebviewToHostMessage,
 } from './api';
@@ -24,6 +32,8 @@ declare function acquireVsCodeApi(): VsCodeWebviewApi;
 
 const vscodeApi: VsCodeWebviewApi = acquireVsCodeApi();
 
+const VALID_PANELS = new Set<PanelId>(['sidebar', 'plot', 'terminal', 'quat', 'xy', 'xyz', 'fft']);
+
 function applyThemeClass(theme: PlotterTheme): void {
   const root = document.documentElement;
   root.classList.toggle('dark', theme === 'dark');
@@ -31,9 +41,74 @@ function applyThemeClass(theme: PlotterTheme): void {
   root.dataset.theme = theme;
 }
 
-function createUiHostBridge(): UiPlotterHostBridge {
+function typedToBase64(view: ArrayBufferView): string {
+  const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+  return encodeBase64(bytes);
+}
+
+function base64ToFloat64(b64: string): Float64Array {
+  if (!b64) return new Float64Array(0);
+  const bytes = decodeBase64(b64);
+  const aligned = bytes.byteOffset % 8 === 0 ? bytes : bytes.slice();
+  return new Float64Array(aligned.buffer, aligned.byteOffset, Math.floor(aligned.byteLength / 8));
+}
+
+function base64ToFloat32(b64: string): Float32Array {
+  if (!b64) return new Float32Array(0);
+  const bytes = decodeBase64(b64);
+  const aligned = bytes.byteOffset % 4 === 0 ? bytes : bytes.slice();
+  return new Float32Array(aligned.buffer, aligned.byteOffset, Math.floor(aligned.byteLength / 4));
+}
+
+function encodeDecodedBatch(batch: DecodedBatchPayload): EncodedDecodedBatch {
+  return {
+    timestampsBase64: typedToBase64(batch.timestamps),
+    valuesBase64: typedToBase64(batch.values),
+    frameCount: batch.frameCount,
+    channelCount: batch.channelCount,
+    rawStreamBase64:
+      batch.rawStream && batch.rawStream.byteLength > 0 ? encodeBase64(batch.rawStream) : undefined,
+    droppedRawBytes: batch.droppedRawBytes,
+  };
+}
+
+function decodeDecodedBatch(encoded: EncodedDecodedBatch): DecodedBatchPayload {
+  return {
+    timestamps: base64ToFloat64(encoded.timestampsBase64),
+    values: base64ToFloat32(encoded.valuesBase64),
+    frameCount: encoded.frameCount,
+    channelCount: encoded.channelCount,
+    rawStream: encoded.rawStreamBase64 ? decodeBase64(encoded.rawStreamBase64) : undefined,
+    droppedRawBytes: encoded.droppedRawBytes,
+  };
+}
+
+function encodeSnapshot(snap: RingBufferSnapshot): EncodedRingBufferSnapshot {
+  return {
+    timestampsBase64: typedToBase64(snap.timestamps),
+    valuesBase64: typedToBase64(snap.values),
+    frameCount: snap.frameCount,
+    channelCount: snap.channelCount,
+    physicalChannelCount: snap.physicalChannelCount,
+  };
+}
+
+function decodeSnapshot(enc: EncodedRingBufferSnapshot): RingBufferSnapshot {
+  return {
+    timestamps: base64ToFloat64(enc.timestampsBase64),
+    values: base64ToFloat32(enc.valuesBase64),
+    frameCount: enc.frameCount,
+    channelCount: enc.channelCount,
+    physicalChannelCount: enc.physicalChannelCount,
+  };
+}
+
+function createUiHostBridge(): { bridge: UiPlotterHostBridge; singlePanel?: PanelId } {
   const rootEl = document.documentElement;
   let sessionId = rootEl.dataset.sessionId || 'default';
+  let clientId = rootEl.dataset.clientId || 'standalone-client';
+  const rawPanel = rootEl.dataset.singlePanel as PanelId | undefined;
+  const singlePanel = rawPanel && VALID_PANELS.has(rawPanel) ? rawPanel : undefined;
   let broadcastChannelName = rootEl.dataset.broadcastChannel || `plotter-stream-${sessionId}`;
   let currentTheme: PlotterTheme = rootEl.dataset.theme === 'light' ? 'light' : 'dark';
   applyThemeClass(currentTheme);
@@ -43,9 +118,14 @@ function createUiHostBridge(): UiPlotterHostBridge {
   let workbenchApi: PlotterWorkbenchApi | null = null;
   let suspended = false;
   let isConnected = true;
+  let isLeader = singlePanel === 'sidebar' || !singlePanel;
 
   const themeListeners = new Set<(theme: PlotterTheme) => void>();
   const streamListeners = new Set<(packet: HostBridgeStreamPacket) => void>();
+  const leaderListeners = new Set<(leader: boolean, leaderClientId: string) => void>();
+  const sharedStateListeners = new Set<(patch: Record<string, unknown>, senderClientId?: string) => void>();
+  const decodedBatchListeners = new Set<(batch: DecodedBatchPayload) => void>();
+  const remoteActionListeners = new Set<(req: RemoteActionRequest) => Promise<unknown> | unknown>();
   const pendingSaves = new Map<string, (saved: boolean) => void>();
 
   const emitChunkAndAck = (seq: number, bytes: Uint8Array, timestampMs: number) => {
@@ -53,9 +133,7 @@ function createUiHostBridge(): UiPlotterHostBridge {
       if (!suspended) {
         const packet: HostBridgeStreamPacket = { seq, bytes, timestampMs };
         if (streamListeners.size > 0) {
-          for (const listener of streamListeners) {
-            listener(packet);
-          }
+          for (const listener of streamListeners) listener(packet);
         } else if (workbenchApi) {
           workbenchApi.pushStreamPacket(packet);
         }
@@ -74,10 +152,28 @@ function createUiHostBridge(): UiPlotterHostBridge {
       const channel = new BroadcastChannel(name);
       channel.addEventListener('message', (event: MessageEvent) => {
         const msg = event.data as
-          | { type?: string; seq?: number; buffer?: ArrayBuffer; timestampMs?: number }
+          | {
+              type?: string;
+              targetClientId?: string;
+              senderClientId?: string;
+              seq?: number;
+              buffer?: ArrayBuffer;
+              timestampMs?: number;
+              batch?: DecodedBatchPayload | EncodedDecodedBatch;
+            }
           | undefined;
-        if (msg?.type === 'plotter:stream-batch' && msg.buffer instanceof ArrayBuffer) {
+        if (!msg) return;
+        if (msg.type === 'plotter:stream-batch' && msg.buffer instanceof ArrayBuffer) {
+          if (msg.targetClientId && msg.targetClientId !== clientId) return;
           emitChunkAndAck(msg.seq ?? 0, new Uint8Array(msg.buffer), msg.timestampMs ?? Date.now());
+        } else if (msg.type === 'plotter:decoded-batch' && msg.batch) {
+          if (msg.senderClientId === clientId || isLeader) return;
+          const b = msg.batch as DecodedBatchPayload & Partial<EncodedDecodedBatch>;
+          const decoded: DecodedBatchPayload =
+            typeof b.timestampsBase64 === 'string'
+              ? decodeDecodedBatch(b as EncodedDecodedBatch)
+              : (b as DecodedBatchPayload);
+          for (const listener of decodedBatchListeners) listener(decoded);
         }
       });
       activeBroadcast = channel;
@@ -95,9 +191,7 @@ function createUiHostBridge(): UiPlotterHostBridge {
       let result: unknown;
       switch (method) {
         case 'loadElf': {
-          if (!workbenchApi) {
-            throw new Error('Plotter workbench API is not ready yet.');
-          }
+          if (!workbenchApi) throw new Error('Plotter workbench API is not ready yet.');
           const fileName = String(params.fileName ?? 'firmware.elf');
           const bytes = decodeBase64(String(params.payloadBase64 ?? ''));
           result = await workbenchApi.loadElfBytes(fileName, bytes);
@@ -109,7 +203,7 @@ function createUiHostBridge(): UiPlotterHostBridge {
           break;
         }
         case 'exportCsv': {
-          result = { ok: true };
+          result = { ok: appController.exportCsv() };
           break;
         }
         case 'suspendHardwareProbe': {
@@ -122,9 +216,34 @@ function createUiHostBridge(): UiPlotterHostBridge {
           result = { suspended: false };
           break;
         }
+        case 'exportSnapshot': {
+          if (!workbenchApi?.exportRingBufferSnapshot) {
+            result = null;
+          } else {
+            const maxPoints = typeof params.maxPoints === 'number' ? params.maxPoints : 16384;
+            result = encodeSnapshot(workbenchApi.exportRingBufferSnapshot(maxPoints));
+          }
+          break;
+        }
+        case 'importSnapshot': {
+          if (workbenchApi?.importRingBufferSnapshot && params.snapshot) {
+            workbenchApi.importRingBufferSnapshot(decodeSnapshot(params.snapshot as EncodedRingBufferSnapshot));
+          }
+          result = { ok: true };
+          break;
+        }
+        case 'remoteAction': {
+          const req: RemoteActionRequest = {
+            action: params.action as RemoteActionRequest['action'],
+            payload: (params.payload as Record<string, unknown>) ?? {},
+          };
+          for (const listener of remoteActionListeners) await listener(req);
+          result = { ok: true };
+          break;
+        }
         case 'invokeTool': {
           const toolName = String(params.toolName ?? '');
-          if (toolName === 'get_fft_peaks' || toolName === 'mambo_plotter_get_fft_report') {
+          if (toolName === 'get_fft_peaks' || toolName === 'mambo_plotter_get_fft_report' || toolName === 'get_fft_report') {
             if (!workbenchApi) throw new Error('Plotter workbench API is not ready.');
             result = workbenchApi.getFftReport();
           } else if (toolName === 'get_channel_stats' || toolName === 'mambo_plotter_get_channel_stats') {
@@ -135,7 +254,7 @@ function createUiHostBridge(): UiPlotterHostBridge {
               globalThis as {
                 navigator?: {
                   modelContext?: {
-                    executeTool?: (n: string, a: Record<string, unknown>) => Promise<unknown>;
+                    executeTool?: (name: string, args: Record<string, unknown>) => Promise<unknown>;
                   };
                 };
               }
@@ -166,9 +285,15 @@ function createUiHostBridge(): UiPlotterHostBridge {
     switch (msg.type) {
       case 'plotter:init': {
         sessionId = msg.sessionId;
+        clientId = msg.clientId;
+        isLeader = msg.isLeader;
         currentTheme = msg.theme;
         applyThemeClass(currentTheme);
         for (const cb of themeListeners) cb(currentTheme);
+        for (const cb of leaderListeners) cb(isLeader, msg.leaderClientId);
+        if (msg.sharedState && Object.keys(msg.sharedState).length > 0) {
+          for (const cb of sharedStateListeners) cb(msg.sharedState, msg.leaderClientId);
+        }
         attachBroadcastChannel(msg.broadcastChannel);
         return;
       }
@@ -178,9 +303,23 @@ function createUiHostBridge(): UiPlotterHostBridge {
         for (const cb of themeListeners) cb(currentTheme);
         return;
       }
+      case 'plotter:leader-change': {
+        isLeader = msg.isLeader;
+        for (const cb of leaderListeners) cb(msg.isLeader, msg.leaderClientId);
+        return;
+      }
+      case 'plotter:shared-state': {
+        for (const cb of sharedStateListeners) cb(msg.patch, msg.senderClientId);
+        return;
+      }
+      case 'plotter:decoded-batch': {
+        if (isLeader) return;
+        const decoded = decodeDecodedBatch(msg.batch);
+        for (const cb of decodedBatchListeners) cb(decoded);
+        return;
+      }
       case 'plotter:stream-batch': {
-        const bytes = decodeBase64(msg.payloadBase64);
-        emitChunkAndAck(msg.seq, bytes, msg.timestampMs);
+        emitChunkAndAck(msg.seq, decodeBase64(msg.payloadBase64), msg.timestampMs);
         return;
       }
       case 'plotter:rpc-request': {
@@ -200,13 +339,54 @@ function createUiHostBridge(): UiPlotterHostBridge {
 
   attachBroadcastChannel(broadcastChannelName);
 
-  return {
+  const bridge: UiPlotterHostBridge = {
     hostMode: 'vscode',
+    singlePanel,
+    clientId,
+    isLeader,
+    onLeaderChange: (listener) => {
+      leaderListeners.add(listener);
+      return () => leaderListeners.delete(listener);
+    },
+    openPanel: (panelId) => {
+      vscodeApi.postMessage({ type: 'plotter:open-panel', panelId: panelId as PlotterPanelId });
+    },
+    publishSharedState: (patch) => {
+      vscodeApi.postMessage({ type: 'plotter:shared-state', patch });
+    },
+    onSharedState: (listener) => {
+      sharedStateListeners.add(listener);
+      return () => sharedStateListeners.delete(listener);
+    },
+    publishDecodedBatch: (batch) => {
+      if (!isLeader) return;
+      if (activeBroadcast) {
+        try {
+          activeBroadcast.postMessage({
+            type: 'plotter:decoded-batch',
+            senderClientId: clientId,
+            batch,
+          });
+          return;
+        } catch {
+          // Fall through to host relay
+        }
+      }
+      vscodeApi.postMessage({ type: 'plotter:decoded-batch', batch: encodeDecodedBatch(batch) });
+    },
+    onDecodedBatch: (listener) => {
+      decodedBatchListeners.add(listener);
+      return () => decodedBatchListeners.delete(listener);
+    },
+    requestRemoteAction: (action, payload) => {
+      vscodeApi.postMessage({ type: 'plotter:remote-action', action, payload });
+    },
+    onRemoteAction: (listener) => {
+      remoteActionListeners.add(listener);
+      return () => remoteActionListeners.delete(listener);
+    },
     stateStorage: {
-      getItem: (name) => {
-        const bag = vscodeApi.getState<Record<string, string>>() ?? {};
-        return bag[name] ?? null;
-      },
+      getItem: (name) => (vscodeApi.getState<Record<string, string>>() ?? {})[name] ?? null,
       setItem: (name, value) => {
         const bag = { ...(vscodeApi.getState<Record<string, string>>() ?? {}), [name]: value };
         vscodeApi.setState(bag);
@@ -223,24 +403,16 @@ function createUiHostBridge(): UiPlotterHostBridge {
       },
       onData: (listener) => {
         streamListeners.add(listener);
-        return () => {
-          streamListeners.delete(listener);
-        };
+        return () => streamListeners.delete(listener);
       },
-      ack: (seq) => {
-        vscodeApi.postMessage({ type: 'plotter:ack', seq });
-      },
+      ack: (seq) => vscodeApi.postMessage({ type: 'plotter:ack', seq }),
     },
     saveFile: async ({ fileName, mimeType, content }) => {
       const requestId = `save-${++reqSeq}`;
       let bytes: Uint8Array;
-      if (content instanceof Uint8Array) {
-        bytes = content;
-      } else if (typeof content === 'string') {
-        bytes = new TextEncoder().encode(content);
-      } else {
-        bytes = new Uint8Array(await content.arrayBuffer());
-      }
+      if (content instanceof Uint8Array) bytes = content;
+      else if (typeof content === 'string') bytes = new TextEncoder().encode(content);
+      else bytes = new Uint8Array(await content.arrayBuffer());
       return new Promise<boolean>((resolve) => {
         pendingSaves.set(requestId, resolve);
         vscodeApi.postMessage({
@@ -255,25 +427,30 @@ function createUiHostBridge(): UiPlotterHostBridge {
     },
     registerApi: (api) => {
       workbenchApi = api;
-      vscodeApi.postMessage({ type: 'plotter:ready' });
+      vscodeApi.postMessage({
+        type: 'plotter:ready',
+        sessionId,
+        clientId,
+        panelId: singlePanel as PlotterPanelId | undefined,
+      });
     },
     initialTheme: currentTheme,
     onThemeChange: (listener) => {
       themeListeners.add(listener);
-      return () => {
-        themeListeners.delete(listener);
-      };
+      return () => themeListeners.delete(listener);
     },
   };
+
+  return { bridge, singlePanel };
 }
 
-const hostBridge = createUiHostBridge();
+const { bridge: hostBridge, singlePanel } = createUiHostBridge();
 const container = document.getElementById('root');
 if (!container) {
   throw new Error('Missing #root element in serial-plotter webview HTML.');
 }
 createRoot(container).render(
   <React.StrictMode>
-    <PlotterWorkbench hostMode="vscode" hostBridge={hostBridge} />
+    <PlotterWorkbench hostMode="vscode" hostBridge={hostBridge} singlePanel={singlePanel} />
   </React.StrictMode>
 );

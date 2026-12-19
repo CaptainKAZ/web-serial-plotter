@@ -354,6 +354,8 @@ export const FftSpectrumView: React.FC = () => {
       peakList.sort((a, b) => b.amp - a.amp);
       const top3 = peakList.slice(0, 3);
 
+      const placedBoxes: Array<{ x: number; y: number; w: number; h: number }> = [];
+      const boxH = 15;
       top3.forEach((pk, idx) => {
         const px = toPxX(pk.freq);
         const py = toPxY(isDb ? pk.db : pk.amp);
@@ -366,18 +368,30 @@ export const FftSpectrumView: React.FC = () => {
 
         const tag = `${idx + 1}: ${pk.freq.toFixed(1)}Hz (${isDb ? `${pk.db.toFixed(1)}dB` : pk.amp.toFixed(3)})`;
         hudCtx.font = 'bold 10px "JetBrains Mono", ui-monospace, monospace';
-        const tw = hudCtx.measureText(tag).width + 8;
+        const tw = Math.min(Math.max(40, plotW - 4), hudCtx.measureText(tag).width + 8);
         const lx = Math.max(padLeft + 2, Math.min(padLeft + plotW - tw - 2, px - tw / 2));
-        const ly = Math.max(padTop + 2, clampedY - 20);
+        let ly = Math.max(padTop + 2, Math.min(padTop + plotH - boxH - 2, clampedY - 20));
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const overlaps = placedBoxes.some(
+            (b) => lx < b.x + b.w + 2 && lx + tw + 2 > b.x && ly < b.y + b.h + 2 && ly + boxH + 2 > b.y
+          );
+          if (!overlaps) break;
+          ly += boxH + 4;
+          if (ly + boxH > padTop + plotH - 2) {
+            ly = Math.max(padTop + 2, padTop + plotH - boxH - 2);
+            break;
+          }
+        }
+        placedBoxes.push({ x: lx, y: ly, w: tw, h: boxH });
         hudCtx.fillStyle = isDark ? 'rgba(9,11,17,0.85)' : 'rgba(255,255,255,0.9)';
         hudCtx.strokeStyle = pk.color;
         hudCtx.lineWidth = 1;
-        hudCtx.fillRect(lx, ly, tw, 15);
-        hudCtx.strokeRect(lx, ly, tw, 15);
+        hudCtx.fillRect(lx, ly, tw, boxH);
+        hudCtx.strokeRect(lx, ly, tw, boxH);
         hudCtx.fillStyle = isDark ? '#f1f5f9' : '#0f172a';
         hudCtx.textAlign = 'left';
         hudCtx.textBaseline = 'middle';
-        hudCtx.fillText(tag, lx + 4, ly + 7.5);
+        hudCtx.fillText(tag, lx + 4, ly + boxH / 2);
       });
 
       // Mouse crosshair cursor readout
@@ -462,8 +476,8 @@ export const FftSpectrumView: React.FC = () => {
   );
 
   const headerCenter = (
-    <div className="hidden sm:flex items-center gap-1.5 text-[10px] font-mono tabular-nums text-[var(--text-secondary)]">
-      <span className="px-1.5 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--border-card)]">
+    <div className="flex items-center gap-1.5 text-[10px] font-mono tabular-nums text-[var(--text-secondary)] shrink-0 whitespace-nowrap">
+      <span className="px-1.5 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--border-card)] whitespace-nowrap shrink-0">
         Fs: {summary.sampleRateHz > 0 ? `${summary.sampleRateHz.toFixed(1)} Hz` : '--'}
       </span>
       <span className="px-1.5 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--border-card)]">

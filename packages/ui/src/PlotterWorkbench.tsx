@@ -12,6 +12,7 @@ import { XyTrajectoryView } from './components/xy/XyTrajectoryView';
 import { XyzTrajectoryView } from './components/xyz/XyzTrajectoryView';
 import { FftSpectrumView } from './components/fft/FftSpectrumView';
 import { SymbolCommandModal } from './components/aresplot/SymbolCommandModal';
+import { SinglePanelProvider } from './context/SinglePanelContext';
 import { initDualModeWebMcp } from './mcp';
 import { type PanelId, useAppStore, useT } from './store/useAppStore';
 import type { PlotterHostBridge } from './types/hostBridge';
@@ -20,6 +21,7 @@ export interface PlotterWorkbenchProps {
   hostMode?: 'standalone' | 'vscode';
   hostBridge?: PlotterHostBridge;
   compact?: boolean;
+  singlePanel?: PanelId;
 }
 
 function renderPanelById(id: PanelId): React.ReactNode {
@@ -110,7 +112,9 @@ export const PlotterWorkbench: React.FC<PlotterWorkbenchProps> = ({
   hostMode = 'standalone',
   hostBridge,
   compact: compactProp,
+  singlePanel,
 }) => {
+  const effectiveSinglePanel = singlePanel ?? hostBridge?.singlePanel;
   const t = useT();
   const theme = useAppStore((s) => s.theme);
   const panels = useAppStore((s) => s.panels);
@@ -171,7 +175,7 @@ export const PlotterWorkbench: React.FC<PlotterWorkbenchProps> = ({
   // Initialize hostBridge, controller & dual-mode WebMCP
   useEffect(() => {
     const effectiveBridge: PlotterHostBridge =
-      hostBridge ?? { hostMode };
+      hostBridge ?? { hostMode, ...(effectiveSinglePanel ? { singlePanel: effectiveSinglePanel } : {}) };
     const disposeBridge = appController.setHostBridge(effectiveBridge);
     appController.init().catch(console.error);
     const mcpHandle = initDualModeWebMcp();
@@ -179,7 +183,7 @@ export const PlotterWorkbench: React.FC<PlotterWorkbenchProps> = ({
       mcpHandle.dispose();
       disposeBridge();
     };
-  }, [hostMode, hostBridge]);
+  }, [hostMode, hostBridge, effectiveSinglePanel]);
 
   const dockedIds = dockOrder.filter((id) => panels[id]?.visible && panels[id]?.mode === 'docked');
   const floatingIds = (Object.keys(panels) as PanelId[]).filter(
@@ -295,6 +299,42 @@ export const PlotterWorkbench: React.FC<PlotterWorkbenchProps> = ({
     // 通用多面板（含 5/6/7 个面板）自适应分栏
     return renderPanelRows(dockedIds, 'dock-all');
   };
+
+  if (effectiveSinglePanel) {
+    return (
+      <SinglePanelProvider panelId={effectiveSinglePanel}>
+        <div
+          ref={rootRef}
+          data-host-mode={hostMode}
+          data-single-panel={effectiveSinglePanel}
+          data-compact={compactMode ? 'true' : 'false'}
+          className="h-screen w-screen overflow-hidden flex flex-col p-0 gap-0 bg-[var(--bg-canvas)] text-[var(--text-primary)] relative"
+        >
+          {pendingPermissionPrompt.needed && (
+            <div className="shrink-0 flex items-center justify-between gap-2 px-2.5 py-1.5 bg-amber-500/15 border-b border-amber-500/35 text-[11px]">
+              <div className="flex items-center gap-1.5 text-amber-500 dark:text-amber-300 font-medium min-w-0">
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{pendingPermissionPrompt.message}</span>
+              </div>
+              <button
+                onClick={() => appController.connect()}
+                className="px-2.5 py-0.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              >
+                {t.sidebar.connect}
+              </button>
+            </div>
+          )}
+
+          <div className="flex-1 min-h-0 w-full flex overflow-hidden">
+            {renderPanelById(effectiveSinglePanel)}
+          </div>
+
+          <SymbolCommandModal />
+          <Toaster theme={theme} position="bottom-right" richColors closeButton />
+        </div>
+      </SinglePanelProvider>
+    );
+  }
 
   return (
     <div

@@ -19,6 +19,7 @@ import {
   TerminalSquare,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { aresLogoDark, aresLogoLight } from '../../assets/logos';
 import { appController } from '../../controller';
 import { getRegisteredWebMcpTools } from '../../mcp';
 import { evaluateCaptureReadiness, type PanelId, useAppStore, useT } from '../../store/useAppStore';
@@ -126,9 +127,9 @@ export const TopHeader: React.FC = () => {
   return (
     <header className="instrument-card h-12 shrink-0 px-3.5 flex items-center justify-between gap-2 select-none">
       {/* Left: ARES Signature + Telemetry (Capture button ONLY appears here as compact fallback if sidebar is hidden!) */}
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center gap-3 shrink-0">
         <img
-          src={theme === 'dark' ? './ares-logo-dark.png' : './ares-logo-light.png'}
+          src={theme === 'dark' ? aresLogoDark : aresLogoLight}
           alt="ARES"
           className="h-5 w-auto object-contain shrink-0"
         />
@@ -198,7 +199,7 @@ export const TopHeader: React.FC = () => {
       </div>
 
       {/* Center: Sub-Window Toggle Dock (Individually Open / Close Any Module!) */}
-      <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-inset)] border border-[var(--border-control)]">
+      <div className="min-w-0 flex-1 overflow-x-auto no-scrollbar flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-inset)] border border-[var(--border-control)]">
         {windowToggles.map(({ id, label, Icon }) => {
           const p = panels[id];
           const active = p.visible;
@@ -207,7 +208,7 @@ export const TopHeader: React.FC = () => {
             <button
               key={id}
               onClick={() => togglePanelVisible(id)}
-              className={`h-6 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`h-6 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                 active
                   ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-2xs border border-[var(--border-card)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)] opacity-65'
@@ -232,14 +233,14 @@ export const TopHeader: React.FC = () => {
         <button
           onClick={resetWorkspaceLayout}
           title={t.windows.resetLayout}
-          className="h-6 w-6 rounded-lg inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+          className="h-6 w-6 rounded-lg inline-flex items-center justify-center whitespace-nowrap shrink-0 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
         >
           <LayoutGrid className="w-3.5 h-3.5" />
         </button>
       </div>
 
       {/* Right: Search + MCP + Locale + Theme */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 shrink-0">
         {dataSource !== 'simulated' && protocol === 'aresplot' && (
           <button
             onClick={() => setCommandPaletteOpen(true)}
@@ -328,7 +329,7 @@ export const TopHeader: React.FC = () => {
         <button
           onClick={toggleLocale}
           title="切换语言 / Switch Language"
-          className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-[var(--bg-inset)] border border-[var(--border-control)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+          className="h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 bg-[var(--bg-inset)] border border-[var(--border-control)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
         >
           {t.app.langSwitch}
         </button>
@@ -336,7 +337,7 @@ export const TopHeader: React.FC = () => {
         <button
           onClick={toggleTheme}
           title={theme === 'dark' ? t.app.themeDark : t.app.themeLight}
-          className="h-7 w-7 rounded-lg inline-flex items-center justify-center bg-[var(--bg-inset)] border border-[var(--border-control)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+          className="h-7 w-7 rounded-lg inline-flex items-center justify-center shrink-0 bg-[var(--bg-inset)] border border-[var(--border-control)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
         >
           {theme === 'dark' ? (
             <Sun className="w-3.5 h-3.5 text-amber-400" />

@@ -43,12 +43,16 @@ import {
   evaluateCaptureReadiness,
   setCustomStateStorage,
   useAppStore,
+  type PanelId,
   type VirtualChannelConfig,
 } from './store/useAppStore';
 import type {
+  DecodedBatchPayload,
   FftReport,
   HostBridgeStreamPacket,
   PlotterHostBridge,
+  RemoteActionRequest,
+  RingBufferSnapshot,
 } from './types/hostBridge';
 
 type RawByteSubscriber = (chunk: Uint8Array, droppedBytes: number) => void;
@@ -161,6 +165,9 @@ class AppController {
   // Host bridge integration (Standalone vs VS Code Webview)
   private hostBridge: PlotterHostBridge | null = null;
   private hostCleanups: Array<() => void> = [];
+  private isLeader = true;
+  private isApplyingRemoteState = false;
+  private lastClearSeq = 0;
 
   // Pending ACK resolvers
   private readonly ackWaiters = new Map<
@@ -220,11 +227,13 @@ class AppController {
 
     const st = useAppStore.getState();
     if (!bridge) {
+      this.isLeader = true;
       st.setRuntimePatch({ hostMode: 'standalone' });
       setCustomStateStorage(null);
       return () => {};
     }
 
+    this.isLeader = bridge.hostMode !== 'vscode' ? true : (bridge.isLeader ?? true);
     st.setRuntimePatch({ hostMode: bridge.hostMode });
 
     if (bridge.stateStorage) {
@@ -253,9 +262,81 @@ class AppController {
       this.hostCleanups.push(unsub);
     }
 
+    if (bridge.onLeaderChange) {
+      const unsub = bridge.onLeaderChange((nextLeader) => {
+        this.isLeader = nextLeader;
+        this.syncWorkerRawForwardState();
+        if (nextLeader) {
+          this.publishCurrentSharedState();
+        }
+      });
+      this.hostCleanups.push(unsub);
+    }
+
     if (bridge.hostMode === 'vscode' && bridge.transport?.onData) {
       const unsub = bridge.transport.onData((packet) => {
-        this.pushHostStreamPacket(packet);
+        if (this.isLeader) {
+          this.pushHostStreamPacket(packet);
+        }
+      });
+      this.hostCleanups.push(unsub);
+    }
+
+    if (bridge.onDecodedBatch) {
+      const unsub = bridge.onDecodedBatch((batch) => {
+        if (!this.isLeader) {
+          this.handleRemoteDecodedBatch(batch);
+        }
+      });
+      this.hostCleanups.push(unsub);
+    }
+
+    if (bridge.onSharedState) {
+      const unsub = bridge.onSharedState((patch) => {
+        this.applyRemoteSharedState(patch);
+      });
+      this.hostCleanups.push(unsub);
+    }
+
+    if (bridge.onRemoteAction) {
+      const unsub = bridge.onRemoteAction((req) => this.handleRemoteAction(req));
+      this.hostCleanups.push(unsub);
+    }
+
+    if (bridge.publishSharedState) {
+      const unsub = useAppStore.subscribe((state, prev) => {
+        if (this.isApplyingRemoteState) return;
+        const diff: Record<string, unknown> = {};
+        let changed = false;
+        const syncKeys = [
+          'dataSource',
+          'protocol',
+          'serialConfig',
+          'simConfig',
+          'channels',
+          'virtualChannels',
+          'quatMapping',
+          'xyConfig',
+          'xyzConfig',
+          'fftConfig',
+          'isConnected',
+          'isRecording',
+          'sampleRateHz',
+          'locale',
+          'maxBufferPoints',
+        ] as const;
+        for (const k of syncKeys) {
+          if (state[k] !== prev[k]) {
+            diff[k] = state[k];
+            if (k === 'serialConfig') {
+              diff.baudRate = state.serialConfig.baudRate;
+            }
+            changed = true;
+          }
+        }
+        if (changed) {
+          this.hostBridge?.publishSharedState?.(diff);
+        }
       });
       this.hostCleanups.push(unsub);
     }
@@ -265,6 +346,8 @@ class AppController {
       getChannelStats: () => this.getChannelStats(),
       loadElfBytes: (fileName, bytes) => this.loadElfBytes(fileName, bytes),
       pushStreamPacket: (packet) => this.pushHostStreamPacket(packet),
+      exportRingBufferSnapshot: (maxPoints) => this.exportRingBufferSnapshot(maxPoints),
+      importRingBufferSnapshot: (snap) => this.importRingBufferSnapshot(snap),
     });
 
     return () => {
@@ -285,7 +368,209 @@ class AppController {
   /**
    * 接收来自 VS Code 宿主 HostBridgeTransport 的二进制包，推入 Worker 并立即回传 ack(seq)。
    */
+  /**
+   * 请求宿主打开/聚焦某个原生仪器标签页（Standalone 下直接切换面板可见性）。
+   */
+  async openHostPanel(panelId: PanelId): Promise<void> {
+    if (this.hostBridge?.openPanel) {
+      await this.hostBridge.openPanel(panelId);
+      return;
+    }
+    useAppStore.getState().setPanelVisible(panelId, true);
+  }
+
+  private publishCurrentSharedState(): void {
+    if (!this.hostBridge?.publishSharedState) return;
+    const s = useAppStore.getState();
+    this.hostBridge.publishSharedState({
+      dataSource: s.dataSource,
+      protocol: s.protocol,
+      serialConfig: s.serialConfig,
+      baudRate: s.serialConfig.baudRate,
+      simConfig: s.simConfig,
+      channels: s.channels,
+      virtualChannels: s.virtualChannels,
+      quatMapping: s.quatMapping,
+      xyConfig: s.xyConfig,
+      xyzConfig: s.xyzConfig,
+      fftConfig: s.fftConfig,
+      isConnected: s.isConnected,
+      isRecording: s.isRecording,
+      sampleRateHz: s.sampleRateHz,
+      locale: s.locale,
+      maxBufferPoints: s.maxBufferPoints,
+    });
+  }
+
+  private applyRemoteSharedState(patch: Record<string, unknown>): void {
+    if (!patch || typeof patch !== 'object') return;
+    this.isApplyingRemoteState = true;
+    try {
+      if (patch.__action === 'clearBuffers' || patch.__action === 'clearBuffer') {
+        const seq = typeof patch.__clearSeq === 'number' ? patch.__clearSeq : 0;
+        if (seq === 0 || seq !== this.lastClearSeq) {
+          this.lastClearSeq = seq;
+          this.clearBufferLocal();
+        }
+        return;
+      }
+
+      const next: Record<string, unknown> = {};
+      const st = useAppStore.getState();
+      const allowedKeys = [
+        'dataSource',
+        'protocol',
+        'serialConfig',
+        'simConfig',
+        'channels',
+        'virtualChannels',
+        'quatMapping',
+        'xyConfig',
+        'xyzConfig',
+        'fftConfig',
+        'isConnected',
+        'isRecording',
+        'sampleRateHz',
+        'locale',
+        'maxBufferPoints',
+      ] as const;
+
+      for (const k of allowedKeys) {
+        if (k in patch && patch[k] !== undefined) {
+          next[k] = patch[k];
+        }
+      }
+
+      if (typeof patch.baudRate === 'number' && Number.isFinite(patch.baudRate)) {
+        const baseSerial = (next.serialConfig as typeof st.serialConfig | undefined) ?? st.serialConfig;
+        if (baseSerial.baudRate !== patch.baudRate) {
+          next.serialConfig = { ...baseSerial, baudRate: patch.baudRate };
+        }
+      }
+
+      if (typeof next.maxBufferPoints === 'number') {
+        this.ringBuffer.resizeCapacity(next.maxBufferPoints);
+      }
+
+      if (Object.keys(next).length > 0) {
+        useAppStore.setState(next as Partial<ReturnType<typeof useAppStore.getState>>);
+      }
+
+      if ('virtualChannels' in next || 'channels' in next) {
+        const hadPhysData = this.physicalChannelCount > 0 || this.ringBuffer.channelCount > 0;
+        const remoteChannels = 'channels' in next ? useAppStore.getState().channels : null;
+        this.compileVirtualChannels({ recomputeHistory: true });
+        if (!hadPhysData && remoteChannels && remoteChannels.length > 0) {
+          useAppStore.getState().setRuntimePatch({ channels: remoteChannels });
+        }
+      }
+
+      if ('protocol' in next && this.isLeader) {
+        const cur = useAppStore.getState();
+        this.postWorker({
+          type: 'configure',
+          protocol: cur.protocol,
+          customCode: cur.customParserCode,
+        });
+      }
+    } finally {
+      this.isApplyingRemoteState = false;
+    }
+  }
+
+  private handleRemoteDecodedBatch(batch: DecodedBatchPayload): void {
+    if (batch.frameCount > 0 && batch.channelCount > 0) {
+      this.ingestPhysicalFlatBatch(
+        batch.timestamps,
+        batch.values,
+        batch.frameCount,
+        batch.channelCount
+      );
+    }
+    if (batch.rawStream && batch.rawStream.byteLength > 0) {
+      this.recordRawTailBytes(batch.rawStream);
+      for (const sub of this.rawSubscribers) {
+        sub(batch.rawStream, batch.droppedRawBytes ?? 0);
+      }
+    }
+  }
+
+  private async handleRemoteAction(req: RemoteActionRequest): Promise<unknown> {
+    if (!this.isLeader) return { ok: false, ignored: true };
+    switch (req.action) {
+      case 'startRecording':
+        await this.startRecording();
+        return { ok: true };
+      case 'stopRecording':
+        await this.stopRecording();
+        return { ok: true };
+      case 'clearBuffers':
+      case 'clearBuffer':
+        this.clearBuffer();
+        return { ok: true };
+      case 'connect':
+        await this.connect();
+        return { ok: true };
+      case 'disconnect':
+        await this.disconnect();
+        return { ok: true };
+    }
+  }
+
+  exportRingBufferSnapshot(maxPoints = 16384): RingBufferSnapshot {
+    const rb = this.ringBuffer;
+    const total = rb.length;
+    const chCount = rb.channelCount;
+    const take = Math.min(total, Math.max(1, maxPoints));
+    const start = total - take;
+    const timestamps = new Float64Array(take);
+    const values = new Float32Array(take * Math.max(1, chCount));
+    if (take > 0 && chCount > 0) {
+      for (let i = 0; i < take; i++) {
+        const srcIdx = start + i;
+        timestamps[i] = rb.getTimestampAt(srcIdx);
+        const base = i * chCount;
+        for (let ch = 0; ch < chCount; ch++) {
+          values[base + ch] = rb.getChannelValueAt(ch, srcIdx);
+        }
+      }
+    }
+    return {
+      timestamps,
+      values,
+      frameCount: take,
+      channelCount: chCount,
+      physicalChannelCount: this.physicalChannelCount || chCount,
+    };
+  }
+
+  importRingBufferSnapshot(snap: RingBufferSnapshot): void {
+    if (!snap || snap.frameCount <= 0 || snap.channelCount <= 0) return;
+    this.isApplyingRemoteState = true;
+    try {
+      this.ringBuffer.clear(false);
+      this.physicalChannelCount = Math.max(0, snap.physicalChannelCount || snap.channelCount);
+      this.ringBuffer.pushFlatBatch(
+        snap.timestamps,
+        snap.values,
+        snap.frameCount,
+        snap.channelCount
+      );
+      this.syncChannelsMetadata(this.physicalChannelCount);
+      useAppStore.getState().setRuntimePatch({
+        bufferedPoints: this.ringBuffer.length,
+        latestValues: this.ringBuffer.getLatestValues(),
+      });
+    } finally {
+      this.isApplyingRemoteState = false;
+    }
+  }
+
   pushHostStreamPacket(packet: HostBridgeStreamPacket): void {
+    if (!this.isLeader) {
+      this.hostBridge?.transport?.ack?.(packet.seq);
+      return;
+    }
     const copy = new Uint8Array(packet.bytes);
     this.postWorker(
       {
@@ -327,8 +612,10 @@ class AppController {
       const msg = ev.data;
       switch (msg.type) {
         case 'flatBatch': {
+          if (!this.isLeader) break;
           const st = useAppStore.getState();
-          if (st.isRecording && msg.frameCount > 0 && msg.channelCount > 0) {
+          const hasFrames = st.isRecording && msg.frameCount > 0 && msg.channelCount > 0;
+          if (hasFrames) {
             this.ingestPhysicalFlatBatch(
               msg.timestamps,
               msg.values,
@@ -341,6 +628,19 @@ class AppController {
             for (const sub of this.rawSubscribers) {
               sub(msg.rawStream, msg.droppedRawBytes);
             }
+          }
+          if (
+            this.hostBridge?.publishDecodedBatch &&
+            (hasFrames || (msg.rawStream && msg.rawStream.byteLength > 0))
+          ) {
+            this.hostBridge.publishDecodedBatch({
+              timestamps: hasFrames ? msg.timestamps : new Float64Array(0),
+              values: hasFrames ? msg.values : new Float32Array(0),
+              frameCount: hasFrames ? msg.frameCount : 0,
+              channelCount: hasFrames ? msg.channelCount : 0,
+              rawStream: msg.rawStream ?? undefined,
+              droppedRawBytes: msg.droppedRawBytes,
+            });
           }
           break;
         }
@@ -593,9 +893,13 @@ class AppController {
   }
 
   private syncWorkerRawForwardState(): void {
+    const multiTabLeader =
+      this.hostBridge?.hostMode === 'vscode' &&
+      this.isLeader &&
+      Boolean(this.hostBridge.publishDecodedBatch);
     this.postWorker({
       type: 'setRawForward',
-      enabled: this.rawSubscribers.size > 0,
+      enabled: this.rawSubscribers.size > 0 || multiTabLeader,
     });
   }
 
@@ -776,6 +1080,10 @@ class AppController {
     autoSelectAuthorized?: boolean;
     deviceId?: string;
   }): Promise<void> {
+    if (!this.isLeader && this.hostBridge?.requestRemoteAction) {
+      await this.hostBridge.requestRemoteAction('connect');
+      return;
+    }
     const st = useAppStore.getState();
     if (st.isConnected) {
       await this.disconnect();
@@ -924,6 +1232,10 @@ class AppController {
   }
 
   async disconnect(): Promise<void> {
+    if (!this.isLeader && this.hostBridge?.requestRemoteAction) {
+      await this.hostBridge.requestRemoteAction('disconnect');
+      return;
+    }
     const st = useAppStore.getState();
     if (st.isRecording) {
       await this.stopRecording();
@@ -953,6 +1265,10 @@ class AppController {
   }
 
   async startRecording(): Promise<void> {
+    if (!this.isLeader && this.hostBridge?.requestRemoteAction) {
+      await this.hostBridge.requestRemoteAction('startRecording');
+      return;
+    }
     const st = useAppStore.getState();
     if (st.isRecording) return;
 
@@ -1023,6 +1339,10 @@ class AppController {
   }
 
   async stopRecording(): Promise<void> {
+    if (!this.isLeader && this.hostBridge?.requestRemoteAction) {
+      await this.hostBridge.requestRemoteAction('stopRecording');
+      return;
+    }
     const st = useAppStore.getState();
     if (!st.isRecording) return;
 
@@ -1046,7 +1366,24 @@ class AppController {
     }
   }
 
+  clearBuffers(): void {
+    this.clearBuffer();
+  }
+
   clearBuffer(): void {
+    if (!this.isLeader && this.hostBridge?.requestRemoteAction) {
+      void this.hostBridge.requestRemoteAction('clearBuffers');
+      return;
+    }
+    this.clearBufferLocal();
+    if (this.isLeader && this.hostBridge?.publishSharedState) {
+      const seq = Date.now();
+      this.lastClearSeq = seq;
+      this.hostBridge.publishSharedState({ __action: 'clearBuffers', __clearSeq: seq });
+    }
+  }
+
+  private clearBufferLocal(): void {
     const st = useAppStore.getState();
     this.ringBuffer.clear(st.isRecording);
     this.pointsInWindow = 0;

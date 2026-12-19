@@ -12,6 +12,11 @@ declare module 'vscode' {
     (listener: (e: T) => unknown, thisArgs?: unknown, disposables?: Disposable[]): Disposable;
   }
 
+  export interface CancellationToken {
+    readonly isCancellationRequested: boolean;
+    readonly onCancellationRequested: Event<void>;
+  }
+
   export enum ViewColumn {
     Active = -1,
     Beside = -2,
@@ -110,6 +115,29 @@ declare module 'vscode' {
     dispose(): void;
   }
 
+  export interface WebviewView {
+    readonly viewType: string;
+    readonly webview: Webview;
+    readonly visible: boolean;
+    title?: string;
+    description?: string;
+    readonly onDidDispose: Event<void>;
+    readonly onDidChangeVisibility: Event<void>;
+    show(preserveFocus?: boolean): void;
+  }
+
+  export interface WebviewViewResolveContext<T = unknown> {
+    readonly state: T | undefined;
+  }
+
+  export interface WebviewViewProvider {
+    resolveWebviewView(
+      webviewView: WebviewView,
+      context: WebviewViewResolveContext,
+      token: CancellationToken
+    ): Thenable<void> | void;
+  }
+
   export interface OpenDialogOptions {
     canSelectFiles?: boolean;
     canSelectFolders?: boolean;
@@ -127,6 +155,7 @@ declare module 'vscode' {
   }
 
   export interface FileSystem {
+    stat(uri: Uri): Promise<unknown>;
     readFile(uri: Uri): Promise<Uint8Array>;
     writeFile(uri: Uri, content: Uint8Array): Promise<void>;
   }
@@ -146,6 +175,11 @@ declare module 'vscode' {
       showOptions: ViewColumn | { viewColumn: ViewColumn; preserveFocus?: boolean },
       options?: WebviewPanelOptions & WebviewOptions
     ): WebviewPanel;
+    function registerWebviewViewProvider(
+      viewId: string,
+      provider: WebviewViewProvider,
+      options?: { webviewOptions?: { retainContextWhenHidden?: boolean } }
+    ): Disposable;
     function registerTreeDataProvider<T>(viewId: string, treeDataProvider: TreeDataProvider<T>): Disposable;
     function showOpenDialog(options?: OpenDialogOptions): Promise<Uri[] | undefined>;
     function showSaveDialog(options?: SaveDialogOptions): Promise<Uri | undefined>;
@@ -167,12 +201,12 @@ declare module 'vscode' {
     function executeCommand<T = unknown>(command: string, ...rest: unknown[]): Promise<T>;
   }
 
-  export namespace env {
-    const uiKind: number;
-  }
-
   export enum UIKind {
     Desktop = 1,
     Web = 2,
+  }
+
+  export namespace env {
+    const uiKind: UIKind;
   }
 }

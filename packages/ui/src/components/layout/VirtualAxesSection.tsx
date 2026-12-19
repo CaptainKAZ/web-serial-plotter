@@ -80,7 +80,7 @@ export const VirtualAxesSection: React.FC = () => {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center justify-between text-xs font-semibold text-[var(--text-primary)] hover:text-[var(--accent-teal)] transition-colors cursor-pointer"
+        className="w-full min-w-0 flex items-center justify-between gap-1 text-xs font-semibold text-[var(--text-primary)] hover:text-[var(--accent-teal)] transition-colors cursor-pointer whitespace-nowrap"
       >
         <span className="flex items-center gap-1.5">
           {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
@@ -98,7 +98,7 @@ export const VirtualAxesSection: React.FC = () => {
             <button
               type="button"
               onClick={handleAdd}
-              className="flex-1 inst-pill inst-pill-active justify-center h-7"
+              className="flex-1 min-w-0 inst-pill inst-pill-active justify-center h-7 whitespace-nowrap truncate"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{t.virtual.addBtn}</span>

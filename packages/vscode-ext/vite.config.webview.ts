@@ -29,6 +29,7 @@ export default defineConfig({
     outDir: path.resolve(__dirname, 'media/plotter'),
     emptyOutDir: true,
     sourcemap: false,
+    assetsInlineLimit: 65536,
     rollupOptions: {
       input: path.resolve(__dirname, 'webview.html'),
       output: {

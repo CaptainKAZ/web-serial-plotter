@@ -687,7 +687,7 @@ export const WaveformScope: React.FC = () => {
           <button
             key={ch.index}
             onClick={() => setChannelVisibility(ch.index, !ch.visible)}
-            className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono border transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono border whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               ch.visible
                 ? 'border-[var(--border-control)] bg-[var(--bg-inset)] text-[var(--text-primary)]'
                 : 'border-transparent bg-transparent opacity-40 line-through text-[var(--text-muted)]'
@@ -773,8 +773,9 @@ export const WaveformScope: React.FC = () => {
           <div
             className="absolute pointer-events-none px-3 py-2 rounded-xl bg-slate-950/85 backdrop-blur-md border border-white/10 text-[11px] font-mono text-slate-100 tabular-nums shadow-2xl z-10"
             style={{
-              left: Math.min(hoverInfo.xPx + 14, (wrapperRef.current?.clientWidth || 300) - 180),
-              top: Math.max(10, hoverInfo.yPx - 20),
+              left: Math.max(8, Math.min(hoverInfo.xPx + 14, Math.max(8, (wrapperRef.current?.clientWidth || 300) - 196))),
+              top: Math.max(8, Math.min(hoverInfo.yPx - 20, Math.max(8, (wrapperRef.current?.clientHeight || 200) - Math.min(220, 38 + hoverInfo.values.length * 18)))),
+              maxWidth: 'calc(100% - 16px)',
             }}
           >
             <div className="text-[10px] text-slate-400 mb-1 border-b border-white/10 pb-0.5">

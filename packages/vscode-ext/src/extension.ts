@@ -1,60 +1,6 @@
 import * as vscode from 'vscode';
-import type { SerialPlotterExtensionApi } from './api';
+import type { PlotterPanelId, SerialPlotterExtensionApi } from './api';
 import { PlotterWebviewHost } from './webview-host';
-
-export type { SerialPlotterExtensionApi } from './api';
-
-interface SidebarActionItem {
-  readonly label: string;
-  readonly description: string;
-  readonly icon: string;
-  readonly command: string;
-}
-
-const SIDEBAR_ACTIONS: readonly SidebarActionItem[] = [
-  {
-    label: 'Open Workbench',
-    description: 'Launch oscilloscope & AresPlot panel',
-    icon: 'pulse',
-    command: 'serialPlotter.open',
-  },
-  {
-    label: 'Load ELF Symbols',
-    description: 'Parse .elf / .axf for RTT & watch addresses',
-    icon: 'file-binary',
-    command: 'serialPlotter.loadElf',
-  },
-  {
-    label: 'Connect RTT',
-    description: 'Attach SEGGER RTT telemetry channel',
-    icon: 'plug',
-    command: 'serialPlotter.connectRtt',
-  },
-  {
-    label: 'Export CSV',
-    description: 'Save captured waveform samples',
-    icon: 'export',
-    command: 'serialPlotter.exportCsv',
-  },
-];
-
-class PlotterSidebarProvider implements vscode.TreeDataProvider<SidebarActionItem> {
-  getTreeItem(element: SidebarActionItem): vscode.TreeItem {
-    const item = new vscode.TreeItem(element.label, vscode.TreeItemCollapsibleState.None);
-    item.description = element.description;
-    item.tooltip = element.description;
-    item.iconPath = new vscode.ThemeIcon(element.icon);
-    item.command = {
-      title: element.label,
-      command: element.command,
-    };
-    return item;
-  }
-
-  getChildren(): SidebarActionItem[] {
-    return [...SIDEBAR_ACTIONS];
-  }
-}
 
 let activeHost: PlotterWebviewHost | undefined;
 
@@ -64,8 +10,17 @@ export function activate(context: vscode.ExtensionContext): SerialPlotterExtensi
   context.subscriptions.push(host);
 
   context.subscriptions.push(
-    vscode.window.registerTreeDataProvider('serialPlotter.sidebar', new PlotterSidebarProvider())
+    vscode.window.registerWebviewViewProvider('serialPlotter.sidebar', host, {
+      webviewOptions: { retainContextWhenHidden: true },
+    })
   );
+
+  const registerPanelCommand = (cmd: string, panelId: PlotterPanelId) =>
+    vscode.commands.registerCommand(cmd, async (opts?: unknown) => {
+      const parsed =
+        opts && typeof opts === 'object' ? (opts as { viewColumn?: 'beside' | 'active' }) : undefined;
+      await host.openPanel(panelId, parsed);
+    });
 
   context.subscriptions.push(
     vscode.commands.registerCommand('serialPlotter.open', async (opts?: unknown) => {
@@ -75,6 +30,13 @@ export function activate(context: vscode.ExtensionContext): SerialPlotterExtensi
           : undefined;
       await host.openWorkbench(parsed);
     }),
+
+    registerPanelCommand('serialPlotter.openPlot', 'plot'),
+    registerPanelCommand('serialPlotter.openTerminal', 'terminal'),
+    registerPanelCommand('serialPlotter.openQuat', 'quat'),
+    registerPanelCommand('serialPlotter.openXy', 'xy'),
+    registerPanelCommand('serialPlotter.openXyz', 'xyz'),
+    registerPanelCommand('serialPlotter.openFft', 'fft'),
 
     vscode.commands.registerCommand('serialPlotter.loadElf', async (target?: unknown) => {
       let fileUri =
@@ -137,6 +99,7 @@ export function activate(context: vscode.ExtensionContext): SerialPlotterExtensi
 
   const api: SerialPlotterExtensionApi = {
     openWorkbench: (opts) => host.openWorkbench(opts),
+    openPanel: (panelId, opts) => host.openPanel(panelId, opts),
     loadElf: (elfBytes, fileName) => host.loadElf(elfBytes, fileName),
     ingestExternalStream: (chunk, timestampMs) => host.ingestExternalStream(chunk, timestampMs),
     suspendHardwareProbe: (reason) => host.suspendHardwareProbe(reason),
@@ -144,15 +107,15 @@ export function activate(context: vscode.ExtensionContext): SerialPlotterExtensi
     invokeTool: (toolName, args) => host.invokeTool(toolName, args),
     getBackpressureStats: () => host.getBackpressureStats(),
     openSession: async (options) => {
-      await host.openWorkbench({ viewColumn: "beside", autoConnectRtt: options?.mode === "rtt" });
-      return { connected: true, mode: options?.mode ?? "rtt" };
+      await host.openWorkbench({ viewColumn: 'beside', autoConnectRtt: options?.mode === 'rtt' });
+      return { connected: true, mode: options?.mode ?? 'rtt' };
     },
-    configureMathViews: (config) => host.invokeTool("configure_math_views", config),
-    getChannelStats: (channels) => host.invokeTool("get_channel_stats", { channels }),
-    getFftReport: (channel, options) => host.invokeTool("get_fft_report", { channel, ...(options ?? {}) }),
+    configureMathViews: (config) => host.invokeTool('configure_math_views', config),
+    getChannelStats: (channels) => host.invokeTool('get_channel_stats', { channels }),
+    getFftReport: (channel, options) => host.invokeTool('get_fft_report', { channel, ...(options ?? {}) }),
     getStatus: async () => ({
       connected: true,
-      mode: "vscode-webview",
+      mode: 'vscode-webview',
       ...host.getBackpressureStats(),
     }),
   };

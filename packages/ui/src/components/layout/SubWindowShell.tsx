@@ -8,6 +8,7 @@ import {
   PictureInPicture2,
   X,
 } from 'lucide-react';
+import { useSinglePanel } from '../../context/SinglePanelContext';
 import { type PanelId, useAppStore, useT } from '../../store/useAppStore';
 
 export interface SubWindowShellProps {
@@ -28,6 +29,7 @@ export const SubWindowShell: React.FC<SubWindowShellProps> = ({
   children,
 }) => {
   const t = useT();
+  const { isSinglePanel } = useSinglePanel();
   const panelCfg = useAppStore((s) => s.panels[panelId]);
   const maximizedPanelId = useAppStore((s) => s.maximizedPanelId);
   const draggingDockedId = useAppStore((s) => s.draggingDockedPanelId);
@@ -124,6 +126,28 @@ export const SubWindowShell: React.FC<SubWindowShellProps> = ({
   // Docked drag-to-swap handlers
   const canDockedSwap = !isFloating && !isMaximized;
 
+  if (isSinglePanel) {
+    const showCompactHeader = panelId !== 'sidebar' || Boolean(headerCenter) || Boolean(headerActions);
+    return (
+      <div
+        data-single-panel-shell={panelId}
+        className="h-full w-full flex flex-col relative overflow-hidden bg-[var(--bg-card)]"
+      >
+        {showCompactHeader && (
+          <div className="flex items-center justify-between gap-1.5 px-2 h-8 border-b border-[var(--border-card)] bg-[var(--bg-card-header)] shrink-0 select-none">
+            <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {headerCenter}
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {headerActions}
+            </div>
+          </div>
+        )}
+        <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">{children}</div>
+      </div>
+    );
+  }
+
   const containerStyle: React.CSSProperties | undefined = isMaximized
     ? {
         position: 'fixed',
@@ -187,7 +211,7 @@ export const SubWindowShell: React.FC<SubWindowShellProps> = ({
         }`}
       >
         {/* Left: Drag Handle + Title + Center Slot */}
-        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto no-scrollbar">
+        <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           <div
             draggable={canDockedSwap}
             onDragStart={(e) => {
@@ -220,7 +244,7 @@ export const SubWindowShell: React.FC<SubWindowShellProps> = ({
         </div>
 
         {/* Right: Custom Module Actions + Window Chrome Controls */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {headerActions}
 
           {headerActions && <div className="h-3.5 w-px bg-[var(--border-control)] mx-0.5" />}

@@ -175,6 +175,28 @@ export function createDefaultXyConfig(): XyConfig {
   };
 }
 
+export function createDefaultQuatMapping(): QuaternionMapping {
+  return {
+    enabled: false,
+    wChannel: 0,
+    xChannel: 1,
+    yChannel: 2,
+    zChannel: 3,
+    rotationMode: 'quat',
+    rollChannel: -1,
+    pitchChannel: -1,
+    yawChannel: 3,
+    eulerUnit: 'rad',
+    posXChannel: -1,
+    posYChannel: -1,
+    posZChannel: -1,
+    trailLength: 3000,
+    showTriads: true,
+    maxTriads: 24,
+    autoNormalizePos: true,
+  };
+}
+
 export function createDefaultXyzConfig(): XyzConfig {
   return {
     xChannel: 0,
@@ -479,13 +501,7 @@ export const useAppStore = create<AppStoreState>()(
       plotAutoY: true,
       plotShowCursors: false,
       plotTimeWindowSec: 5.0,
-      quatMapping: {
-        enabled: false,
-        wChannel: 0,
-        xChannel: 1,
-        yChannel: 2,
-        zChannel: 3,
-      },
+      quatMapping: createDefaultQuatMapping(),
       savedSlotSymbolNames: [],
       virtualChannels: [],
       xyConfig: createDefaultXyConfig(),
@@ -539,7 +555,16 @@ export const useAppStore = create<AppStoreState>()(
       setPlotShowCursors: (plotShowCursors) => set({ plotShowCursors }),
       setPlotTimeWindowSec: (sec) =>
         set({ plotTimeWindowSec: Math.max(0.05, Math.min(600, sec)) }),
-      updateQuatMapping: (patch) => set({ quatMapping: { ...get().quatMapping, ...patch } }),
+      updateQuatMapping: (patch) => {
+        const cur = { ...createDefaultQuatMapping(), ...get().quatMapping };
+        const merged: QuaternionMapping = { ...cur, ...patch };
+        merged.trailLength = Math.max(
+          64,
+          Math.min(100_000, Math.floor(merged.trailLength ?? 3000))
+        );
+        merged.maxTriads = Math.max(8, Math.min(120, Math.floor(merged.maxTriads ?? 24)));
+        set({ quatMapping: merged });
+      },
       setChannelVisibility: (index, visible) => {
         const channels = get().channels.map((ch) =>
           ch.index === index ? { ...ch, visible } : ch
@@ -769,13 +794,7 @@ export const useAppStore = create<AppStoreState>()(
       migrate: (persistedState: unknown, version: number) => {
         const st = (persistedState as Record<string, unknown>) || {};
         if (version < 2) {
-          st.quatMapping = {
-            enabled: false,
-            wChannel: 0,
-            xChannel: 1,
-            yChannel: 2,
-            zChannel: 3,
-          };
+          st.quatMapping = createDefaultQuatMapping();
         }
         // Always default Follow & Auto-Y to enabled on fresh boot
         st.plotFollow = true;
@@ -788,6 +807,7 @@ export const useAppStore = create<AppStoreState>()(
             ? (persistedState as Partial<AppStoreState>)
             : {};
         const defXy = createDefaultXyConfig();
+        const defQuat = createDefaultQuatMapping();
         const defXyz = createDefaultXyzConfig();
         const defFft = createDefaultFftConfig();
 
@@ -797,7 +817,11 @@ export const useAppStore = create<AppStoreState>()(
           simConfig: { ...currentState.simConfig, ...(p.simConfig || {}) },
           serialConfig: { ...currentState.serialConfig, ...(p.serialConfig || {}) },
           rttConfig: { ...currentState.rttConfig, ...(p.rttConfig || {}) },
-          quatMapping: { ...currentState.quatMapping, ...(p.quatMapping || {}) },
+          quatMapping: {
+            ...defQuat,
+            ...currentState.quatMapping,
+            ...(p.quatMapping || {}),
+          },
           virtualChannels: Array.isArray(p.virtualChannels) ? p.virtualChannels : [],
           xyConfig: {
             ...defXy,

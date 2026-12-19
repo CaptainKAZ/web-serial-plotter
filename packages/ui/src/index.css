@@ -123,6 +123,7 @@
     transition: all 0.15s ease;
     cursor: pointer;
     white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .inst-pill:hover:not(:disabled) {
@@ -161,4 +162,18 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.38);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.instrument-header button,
+[data-single-panel-shell] button {
+  white-space: nowrap;
+  flex-shrink: 0;
 }

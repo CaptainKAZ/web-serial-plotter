@@ -163,4 +163,28 @@ export interface QuaternionMapping {
   xChannel: number;
   yChannel: number;
   zChannel: number;
+  /** 旋转输入模式：四元数 (WXYZ) 或欧拉角 (RPY)，默认 'quat' */
+  rotationMode?: 'quat' | 'euler';
+  /** 欧拉角 Roll 通道索引，-1 表示未设置 / 常量 0 */
+  rollChannel?: number;
+  /** 欧拉角 Pitch 通道索引，-1 表示未设置 / 常量 0 */
+  pitchChannel?: number;
+  /** 欧拉角 Yaw 通道索引，-1 表示未设置 / 常量 0（默认 3） */
+  yawChannel?: number;
+  /** 欧拉角单位：'deg' 或 'rad'，默认 'rad' */
+  eulerUnit?: 'deg' | 'rad';
+  /** 可选位置 X 通道索引，-1 表示未设置；三轴全为 -1 时保持纯原地 3D 姿态 */
+  posXChannel?: number;
+  /** 可选位置 Y 通道索引，-1 表示未设置 */
+  posYChannel?: number;
+  /** 可选位置 Z 通道索引，-1 表示未设置 */
+  posZChannel?: number;
+  /** 6D 位姿轨迹尾迹点数（64 ~ 100000，默认 3000） */
+  trailLength?: number;
+  /** 6D 位姿模式下是否显示历史姿态坐标架（默认 true） */
+  showTriads?: boolean;
+  /** 6D 位姿模式下最多采样的历史姿态坐标架数量（8 ~ 120，默认 24） */
+  maxTriads?: number;
+  /** 6D 位姿模式下是否自动居中并等比例归一化轨迹（默认 true） */
+  autoNormalizePos?: boolean;
 }

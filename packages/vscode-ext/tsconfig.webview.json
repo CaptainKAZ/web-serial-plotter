@@ -3,7 +3,11 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "jsx": "react-jsx",
     "strict": true,
     "noUnusedLocals": true,
@@ -14,15 +18,24 @@
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
-      "@plotter/ui": ["../ui/src/index.ts"],
-      "@plotter/ui/*": ["../ui/src/*"],
-      "@plotter/core": ["../core/src/index.ts"],
-      "@plotter/core/*": ["../core/src/*"]
+      "@plotter/ui": [
+        "../ui/src/index.ts"
+      ],
+      "@plotter/ui/*": [
+        "../ui/src/*"
+      ],
+      "@plotter/core": [
+        "../core/src/index.ts"
+      ],
+      "@plotter/core/*": [
+        "../core/src/*"
+      ]
     }
   },
   "include": [
     "src/api.ts",
     "src/backpressure.ts",
-    "src/webview-entry.tsx"
+    "src/webview-entry.tsx",
+    "../ui/src/assets/assets.d.ts"
   ]
 }

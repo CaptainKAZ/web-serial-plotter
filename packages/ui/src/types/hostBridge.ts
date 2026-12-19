@@ -1,4 +1,5 @@
 import type { ChannelStatistics, ThemeMode } from '@plotter/core';
+import type { PanelId } from '../store/useAppStore';
 
 export interface CustomStateStorage {
   getItem: (name: string) => string | null | Promise<string | null>;
@@ -63,6 +64,36 @@ export interface FftReport {
   channels: FftChannelReport[];
 }
 
+export interface DecodedBatchPayload {
+  timestamps: Float64Array;
+  values: Float32Array;
+  frameCount: number;
+  channelCount: number;
+  rawStream?: Uint8Array;
+  droppedRawBytes?: number;
+}
+
+export interface RingBufferSnapshot {
+  timestamps: Float64Array;
+  values: Float32Array;
+  frameCount: number;
+  channelCount: number;
+  physicalChannelCount: number;
+}
+
+export type RemoteWorkbenchAction =
+  | 'startRecording'
+  | 'stopRecording'
+  | 'clearBuffers'
+  | 'clearBuffer'
+  | 'connect'
+  | 'disconnect';
+
+export interface RemoteActionRequest {
+  action: RemoteWorkbenchAction;
+  payload?: Record<string, unknown>;
+}
+
 export interface PlotterWorkbenchApi {
   getFftReport: () => FftReport;
   getChannelStats: () => ChannelStatistics[];
@@ -71,6 +102,8 @@ export interface PlotterWorkbenchApi {
     bytes: Uint8Array
   ) => Promise<{ symbolCount: number; rttAddress: number | null; elfId: string }>;
   pushStreamPacket: (packet: HostBridgeStreamPacket) => void;
+  exportRingBufferSnapshot?: (maxPoints?: number) => RingBufferSnapshot;
+  importRingBufferSnapshot?: (snap: RingBufferSnapshot) => void;
 }
 
 export interface PlotterHostBridge {
@@ -103,4 +136,33 @@ export interface PlotterHostBridge {
   /** 可选：初始主题与主题变更监听 */
   initialTheme?: ThemeMode;
   onThemeChange?: (listener: (theme: ThemeMode) => void) => () => void;
+
+  // === 多原生标签协同扩展（全部可选，Standalone 100% 兼容） ===
+  /** 当前 Webview 绑定的无框单面板 ID */
+  singlePanel?: PanelId;
+  /** 当前客户端唯一标识 */
+  clientId?: string;
+  /** 当前客户端是否为 Leader（采集与 Worker 主节点） */
+  isLeader?: boolean;
+  /** 监听 Leader 角色切换 */
+  onLeaderChange?: (listener: (isLeader: boolean, leaderClientId: string) => void) => () => void;
+  /** 请求宿主打开或聚焦某个原生仪器标签页 */
+  openPanel?: (panelId: PanelId) => Promise<void> | void;
+  /** 发布共享 Store 状态补丁给其他标签 */
+  publishSharedState?: (patch: Record<string, unknown>) => void;
+  /** 监听来自其他标签的共享 Store 状态补丁 */
+  onSharedState?: (listener: (patch: Record<string, unknown>, senderClientId?: string) => void) => () => void;
+  /** Leader 广播已解码的数据批次给 Follower */
+  publishDecodedBatch?: (batch: DecodedBatchPayload) => void;
+  /** Follower 监听来自 Leader 的已解码数据批次 */
+  onDecodedBatch?: (listener: (batch: DecodedBatchPayload) => void) => () => void;
+  /** Follower 请求 Leader 执行远端动作 */
+  requestRemoteAction?: (
+    action: RemoteWorkbenchAction,
+    payload?: Record<string, unknown>
+  ) => Promise<unknown> | void;
+  /** Leader 监听来自 Follower 的远端动作请求 */
+  onRemoteAction?: (
+    listener: (req: RemoteActionRequest) => Promise<unknown> | unknown
+  ) => () => void;
 }

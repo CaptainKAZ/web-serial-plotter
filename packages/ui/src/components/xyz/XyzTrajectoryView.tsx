@@ -355,7 +355,7 @@ export const XyzTrajectoryView: React.FC = () => {
     <SubWindowShell panelId="xyz" title={t.xyz.title} accentColor="orange" headerActions={headerActions}>
       <div ref={containerRef} className="flex-1 min-h-0 w-full relative">
         {headPos && (
-          <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-slate-950/75 backdrop-blur-md border border-white/10 text-[10px] font-mono text-slate-100 tabular-nums pointer-events-none flex items-center gap-2.5">
+          <div className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/75 backdrop-blur-md border border-white/10 text-[10px] font-mono text-slate-100 tabular-nums pointer-events-none flex items-center gap-2 whitespace-nowrap max-w-[calc(100%-16px)] overflow-hidden">
             <span><span className="text-rose-400">X </span>{headPos.x.toFixed(3)}</span>
             <span><span className="text-emerald-400">Y </span>{headPos.y.toFixed(3)}</span>
             <span><span className="text-sky-400">Z </span>{headPos.z.toFixed(3)}</span>

@@ -1,133 +1,119 @@
-# ARES Plotter v2 — WebSerial & SWD/RTT 实时示波与 AI 代理调试工作台
+# ARES Plotter v3 — WebSerial / SWD RTT 实时示波器、Universal VS Code 扩展与 AI 代理调试工作台
 
 **简体中文** | [English](./README_EN.md)
 
-ARES Plotter v2 是面向嵌入式控制与机器人开发的高性能纯前端（离线可用 PWA）串口 & SWD/RTT 实时波形示波器、ELF 符号级在线调参工具与 **WebMCP** AI 代理联调工作台。无需安装任何桌面客户端或上位机驱动桥，打开现代 Chromium 浏览器（Chrome / Edge）即可直连串口或 ST-Link / CMSIS-DAP 调试器。
+ARES Plotter v3 采用全新 **Monorepo 分层架构**，将核心数据引擎、模块化 UI 组件库、独立 Web/PWA 应用与 **Universal VS Code 原生多标签扩展** 解耦整合。支持 WebSerial、WebUSB/WebHID SWD RTT、离线 Rust/Wasm ELF 变量调参、4 大全新数学与频谱分析仪器、以及双模 WebMCP AI 代理联调。
 
 ---
 
-## 核心特性
+## V3 Monorepo 架构
 
-### 1. 多源全双工接入（WebSerial + WebUSB / WebHID SWD RTT + 压测信号源）
-- **WebSerial 串口**：完整支持自定义/预设波特率（300 ~ 12,000,000 bps）、数据位、停止位、奇偶校验与 RTS/CTS 硬件流控，支持已授权端口免手势自动重连。
-- **SWD / SEGGER RTT 免串口直连**：
-  - 原生通过 **WebUSB** 直连 **ST-Link V2 / V2-1 / V3**，通过 **WebUSB (CMSIS-DAP v2 Bulk)** 或 **WebHID (CMSIS-DAP v1 HID)** 直连各类 DAPLink 调试器；
-  - **非侵入式内存读写**：严格遵守 ARM CoreSight AHB-AP `TAR` `0x400`（1 KB）页边界分块，无需暂停 MCU CPU 即可实时轮询/写入 RAM；
-  - **自动定位 `"SEGGER RTT"` 控制块**：若已加载 `.elf` 固件并包含 `_SEGGER_RTT` 符号，直接 $O(1)$ 零扫描命中；否则按 ELF 可写 RAM 段或手动地址区间跨页重叠扫描并校验通道描述符，支持自选上行/下行通道。
-- **零 GC 高压模拟信号源 (`SIM`)**：内置多通道正弦+噪声信号与零字符串分配 ASCII 终端数据帧生成器，支持一键压测 40+ 通道 × 1000Hz+ 波形与终端吞吐。
-
-### 2. 多协议解析与本地化 Rust/Wasm ELF 变量监控调参 (`AresPlot`)
-- **内置 5 种解析引擎**：`Default`（逗号/空格文本）、`JustFloat`（VOFA+ 二进制浮点，$O(N)$ 零拷贝同步）、`FireWater`（`prefix:v1,v2` 文本）、`AresPlot`（基于 ELF 地址的二进制协议，具备 1 字节滑动窗口错包自愈能力）、`Custom`（自定义 JS 解析函数）。
-- **本地内联 `elf-analyzer-wasm`（Rust + Gimli DWARF）**：
-  - 纯离线本地编译集成（`crates/elf-analyzer-wasm`），彻底消除远程 CDN 依赖；
-  - 递归展开全局变量、静态变量、多层嵌套结构体成员（含 `DW_OP_plus_uconst` 偏移）与数组元素，无 DWARF 调试信息时自动回退 `.symtab` 符号表；
-  - 自动提取 `_SEGGER_RTT` 地址与可写 RAM 段区间供 SWD RTT 引擎联动使用；
-  - **在线无感调参**：支持拖拽调整监控槽位顺序、实时下发 `CMD_SET_VARIABLE (0x02)` 修改 MCU 内存变量（如 PID 参数）与 `CMD_SET_SAMPLE_RATE (0x03)` 动态调整 MCU 采样频率，并实时接收 `CMD_ACK` 状态确认。
-
-### 3. 硬件加速高性能渲染与 Bento 模块化窗口系统
-- **零 GC 环形列式存储 + WebGL 示波器**：
-  - Worker 线程采用 `ByteRingBuffer` 与 Transferable `Float64Array`/`Float32Array` 批次零拷贝回传，主线程 `ColumnarRingBuffer` $O(1)$ 写入；
-  - WebGL 硬件加速线条流 + 像素桶极值保峰抽取（Min/Max Envelope）+ 空闲 Dirty-Flag 0% CPU/GPU 休眠 + 暂停/继续采集 `NaN` 断点分段（无跨段斜线）；
-  - 数据流终端采用 Worker 24 KB 环形背压合并与 `Uint8Array` 原生直写 `xterm.js`（256 项 HEX 查表加速），隐藏终端时自动零字节回传。
-- **自由模块化 Bento 工作区**：
-  - **控制与调参**、**实时波形示波器**、**数据流终端**、**ARES 3D 姿态仪**（立体拉伸徽章 + 手动绑定唯一 `WXYZ` 四元数通道 + 欧拉角 HUD）四个子窗口均支持顶栏独立开关、停靠态拖拽互换位置、一键弹出为自由拖拽/缩放的悬浮窗及一键重置布局。
-- **全量本地持久化与中英双语**：
-  - `localStorage` 自动保存全部连接参数、窗口布局、深浅主题与语言（`zh-CN` / `en-US` 热切换）；
-  - `IndexedDB` + `localStorage` 自动保存多个历史上传的 `.elf` 固件（带精确上传时间戳区分版本），刷新页面零点击自动恢复上次固件与监控变量槽位。
-
-### 4. 双模 WebMCP — 让 AI Agent 代办一切硬件调试操作
-同一套底层 `AppController` 18 项工具同时暴露给两种 MCP 通道：
-1. **浏览器原生 WebMCP (`navigator.modelContext` / `window.__ARES_WEBMCP__`)**：遵循 W3C WebMCP 提案，浏览器内建 AI / 扩展可直接发现并调用所有工具。
-2. **本地 Node.js MCP Bridge (`packages/mcp-bridge`)**：通过 `stdio` 或 `HTTP POST /mcp` 对接 Claude Code、Antigravity、Cursor、OpenCode 等桌面/CLI Agent，并通过 `ws://127.0.0.1:18923/ws` 与打开的浏览器工作台实时双向联动（额外提供直接从宿主机磁盘加载编译产物的 `load_elf_from_path` 工具）。
+```text
+packages/
+├── core/          # @plotter/core — 无 UI 依赖的数据引擎（RingBuffer、协议解析、FFT、虚拟通道、RTT/WebSerial、ELF Wasm、Data Worker）
+├── ui/            # @plotter/ui — 共享 React 19 工作台与 7 大仪器面板（支持无框 singlePanel 与 HostBridge 主从协同）
+├── web/           # @plotter/web — 独立浏览器 / PWA 入口（100% Standalone 模式，默认打开 sidebar/plot/terminal/quat）
+├── vscode-ext/    # serial-plotter-vscode — Universal VS Code 扩展（Desktop Node + Web Worker，原生 Activity Bar + 独立仪器标签页）
+└── mcp-bridge/    # 本地 Node.js MCP Bridge（stdio / HTTP / WebSocket 与工作台实时双向联动）
+```
 
 ---
 
-## 快速开始
+## V3 四大核心新特性
 
-### 环境要求
-- **Node.js** `>= 22.6`（推荐 Node 22 LTS / Node 24，支持原生 `--experimental-strip-types` 运行 MCP Bridge）
-- **浏览器**：Chrome / Edge `>= 119`（支持 WebSerial、WebUSB、WebHID、WebGL2）
-- *(可选，仅修改 Rust Wasm 分析器时需要)*：**Rust** (`wasm32-unknown-unknown` target) + `wasm-pack`
+1. **虚拟运算通道（Virtual Math Channels）**
+   - 在左侧「控制与调参 → 虚拟运算轴」中实时定义数学表达式（如 `ch1 + ch2`、`sqrt(ch1^2 + ch2^2)`、三角函数等），支持 `<1ms` 即时语法校验与防抖全量历史回算。
+   - 物理通道始终固定在索引 `0 .. N-1`，虚拟通道追加其后，可链式引用前序虚拟通道，无缝接入波形图、XY/3D 轨迹、FFT 与 CSV 导出。
+2. **XY 相图与李萨如轨迹仪（XY Trajectory View）**
+   - WebGL 硬件加速二维相空间轨迹绘制，支持多组通道对叠加、尾迹长度控制、`1:1` 纵横比锁定、自动缩放适配与实时坐标 HUD。
+3. **3D 空间轨迹仪（XYZ Trajectory View）**
+   - 基于 Three.js 的三维运动轨迹可视化，支持自定义 X/Y/Z 轴绑定、包围盒网格开关、自动归一化缩放、相机复位与实时三维坐标胶囊。
+4. **实时 FFT 频谱分析仪（FFT Spectrum View）**
+   - 支持多种窗函数（`Hann`、`Hamming`、`Blackman`、`Flattop`、`Rect`）、线性/dB 幅值切换、去直流偏置（DC Removal）、浏览器/通道时间戳双源、非单调时间戳告警、以及带包围盒碰撞避让与四周边距钳制的 **Top-3 峰值标注**。
 
-### 安装与开发运行
+---
+
+## 既有核心能力
+
+- **多源接入**：WebSerial 串口（300 ~ 12,000,000 bps）、WebUSB/WebHID ST-Link & CMSIS-DAP 非侵入式 SWD/SEGGER RTT、零 GC 高压 `SIM` 信号源。
+- **多协议与 AresPlot 在线调参**：`Default`、`JustFloat`、`FireWater`、`AresPlot`（基于本地 `elf-analyzer-wasm` Rust + Gimli DWARF 解析符号地址，支持拖拽监控槽位与实时写入 MCU 变量/采样率）、`Custom`。
+- **零 GC 管线与双模 WebMCP**：Worker `ByteRingBuffer` + Transferable `Float64Array`/`Float32Array` 批次 + 主线程 `ColumnarRingBuffer` + WebGL 极值保峰抽取；同时支持浏览器原生 `navigator.modelContext` 与本地 `npm run mcp:bridge`。
+- **中英双语 & 窄屏自适应精修**：所有仪器工具栏单行横滚不竖排折字，静态内联高清 ARES Logo（深浅主题自动切换，VS Code Webview 零 404）。
+
+---
+
+## VS Code 原生多标签扩展用法
+
+扩展采用 **Activity Bar 原生控制面板 + 6 个无框独立仪器 Editor Tab** 的主从协同架构：
+
+- **左侧边栏**：`ARES Plotter → Control & Tuning`（`serialPlotter.sidebar`，`type: "webview"`），内置紧凑原生头（ARES Logo、连接/采样率状态、中/EN 切换、CSV 导出）和 **「仪器标签页 / Instrument Tabs」2×3 快捷按钮网格**。
+- **默认打开 3 个原生标签页**：执行 `ARES Plotter: Open Default Instruments`（`serialPlotter.open`）默认打开 `plot`、`terminal`、`quat`（**不默认打开 `xy`/`xyz`/`fft`**，按需从侧栏或命令面板打开）。
+- **命令清单**：
+  - `serialPlotter.open` — 打开默认 3 个仪器标签页（`ARES: Waveform Scope`、`ARES: Stream Terminal`、`ARES: 3D Attitude`）
+  - `serialPlotter.openPlot` — 打开/聚焦波形示波器
+  - `serialPlotter.openTerminal` — 打开/聚焦流式终端
+  - `serialPlotter.openQuat` — 打开/聚焦 3D 姿态 / 6D 位姿轨迹一体仪表（支持四元数 `WXYZ` / 欧拉角 `RPY`，设置可选 `Pos X/Y/Z` 任意轴即原地升级为 6D 位姿轨迹，保持原有 6 个仪器窗口不膨胀）
+  - `serialPlotter.openXy` — 打开/聚焦 XY 轨迹
+  - `serialPlotter.openXyz` — 打开/聚焦 3D 轨迹
+  - `serialPlotter.openFft` — 打开/聚焦 FFT 频谱
+  - `serialPlotter.loadElf` — 加载 `.elf` / `.axf` 固件符号（支持资源管理器右键）
+  - `serialPlotter.connectRtt` — 连接 RTT 通道
+  - `serialPlotter.exportCsv` — 导出 CSV
+- **主从协同与背压保护**：
+  - `sidebar` 就绪时优先当选 Leader（否则最早就绪的 Tab）；Leader 独占采集 Worker，Follower 的采集/断开/清空指令通过 `requestRemoteAction` 转发给 Leader。
+  - 解码批次经同源 `BroadcastChannel` 零拷贝广播（回退 Host `postMessage` 中继），每客户端拥有独立的 **3 帧滑动窗口 `StreamCoalescer` 背压队列**。
+  - 新标签页打开时自动同步共享 Store 状态并从 Leader 拉取最近 `16384` 点历史快照。
+  - 全部静态资源（含 ~36KB PNG Logo `assetsInlineLimit: 65536`）内联打包，严格 CSP（无 `'unsafe-eval'`，保留 `'wasm-unsafe-eval'`）且所有面板启用 `retainContextWhenHidden: true`。
+
+---
+
+## 跨扩展公共 API（`SerialPlotterExtensionApi`）
+
+其他 VS Code 扩展可通过以下方式接入：
+
+```ts
+import type { SerialPlotterExtensionApi } from 'serial-plotter-vscode';
+
+const ext = vscode.extensions.getExtension('captainkaz.serial-plotter-vscode');
+const api = (await ext?.activate()) as SerialPlotterExtensionApi;
+
+await api.openWorkbench({ viewColumn: 'beside', autoConnectRtt: false });
+await api.openPanel?.('fft');
+await api.loadElf(elfBytes, 'zephyr.elf');
+api.ingestExternalStream(chunk, performance.now());
+const stats = api.getBackpressureStats();
+const fft = await api.getFftReport?.();
+```
+
+完整接口定义见 [`packages/vscode-ext/src/api.ts`](packages/vscode-ext/src/api.ts)，包括 `openWorkbench`、`openPanel?`、`loadElf`、`ingestExternalStream`、`suspendHardwareProbe`、`resumeHardwareProbe`、`invokeTool`、`getBackpressureStats`、`openSession?`、`configureMathViews?`、`getChannelStats?`、`getFftReport?`、`getStatus?`。
+
+---
+
+## 构建与测试命令
+
+> **环境要求**：Node.js `>= 22.6`（推荐 Node 22 / 24）。
 
 ```bash
 # 安装依赖
 npm install
 
-# 启动本地开发服务器 (默认 http://localhost:5173)
+# 运行 core 单元测试
+npm run test:core
+
+# 运行 vscode-ext 背压与 CSP 测试
+npm run test:vscode-ext
+
+# 运行根工作区 Vitest 单元测试
+npx vitest run
+
+# 构建全部 V3 产物（core 类型检查 + ui 类型检查 + web 构建 + vscode-ext 扩展与 Webview 构建）
+npm run build:v3
+
+# 单独类型检查 vscode-ext（Host + Webview）
+npm --prefix packages/vscode-ext run typecheck
+npm --prefix packages/vscode-ext run typecheck:webview
+
+# 启动独立 Web 开发服务器 / 本地 MCP Bridge
 npm run dev
-
-# 运行全量单元测试 (Vitest)
-npm run test
-
-# 运行端到端浏览器自动化测试 (Playwright)
-npm run test:e2e
-
-# 构建离线可用的纯静态生产包 (输出至 dist/)
-npm run build
-```
-
-*(若修改了 `crates/elf-analyzer-wasm/src/lib.rs`，可执行 `npm run build:wasm` 重新编译 Wasm 绑定至 `src/wasm/elf_analyzer_pkg`。)*
-
----
-
-## 连接 AI Agent (WebMCP 配置指南)
-
-1. 在浏览器中打开 ARES Plotter 页面（本地 `http://localhost:5173` 或静态部署地址）。
-2. 在你的 AI 编程助手（Claude Code / Antigravity / Cursor 等）的 MCP 配置文件中添加（也可直接点击页面右上角 **`MCP`** 胶囊一键复制）：
-
-```json
-{
-  "mcpServers": {
-    "ares-plotter": {
-      "command": "npm",
-      "args": ["run", "mcp:bridge"],
-      "cwd": "/path/to/web-serial-plotter"
-    }
-  }
-}
-```
-
-连接成功后，右上角 `MCP` 指示灯亮起，Agent 可自主执行完整硬件闭环调试：
-- `get_workbench_status` / `list_authorized_devices` / `configure_datasource` / `connect_device` / `disconnect_device`
-- `load_elf_from_path` / `load_elf_base64` / `manage_saved_elfs` / `search_elf_symbols`
-- `set_protocol` / `set_monitored_variables` / `write_mcu_variable` / `set_mcu_sample_rate`
-- `control_capture` (`start` / `stop` / `clear`) / `get_channel_statistics` / `get_waveform_samples`
-- `terminal_io` / `configure_ui_workspace`
-
-> **浏览器硬件权限说明**：首次连接物理串口或 USB 调试器时，浏览器安全策略要求一次人类点击授权；Agent 调用 `connect_device` 时若发现尚未授权，会在页面顶部弹出醒目的一键授权条，授权一次后后续重连均可由 Agent 全自动无感完成。
-
----
-
-## 下位机 MCU 接入与 SWD RTT 移植 (`firmware/`)
-
-仓库 [`firmware/`](./firmware) 目录提供了开箱即用的轻量级 C99 下位机协议栈与 `SEGGER_RTT` 移植示例：
-
-- [`firmware/aresplot_mcu.h`](./firmware/aresplot_mcu.h) & [`firmware/aresplot_mcu.c`](./firmware/aresplot_mcu.c)：与传输层解耦的 AresPlot 协议状态机、周期采样器与在线改参实现（零动态内存分配）。
-- [`firmware/examples/aresplot_segger_rtt_port.c`](./firmware/examples/aresplot_segger_rtt_port.c)：对接 `SEGGER_RTT` 的完整移植参考：
-  1. 将 `SEGGER_RTT.c/.h`、`aresplot_mcu.c/.h` 与 `aresplot_segger_rtt_port.c` 加入你的 STM32 / Cortex-M 工程；
-  2. 初始化时调用一次 `aresplot_rtt_port_init()`，在主循环或 1 kHz 任务中调用 `aresplot_rtt_port_poll()`；
-  3. 编译保留 `-g` 调试符号，在 ARES Plotter 中选择 **`SWD RTT`** 数据源 + **`AresPlot`** 协议并拖入 `.elf` 文件，即可免串口线实现高速波形监控与在线 PID 调参！
-
-> **Windows USB 驱动提示**：
-> - **CMSIS-DAP v1 (HID)**：Windows 免驱，开箱即用。
-> - **ST-Link V2/V3 或 CMSIS-DAP v2 (WebUSB)**：若在 Windows 下浏览器提示无法 claim 接口，请确保未同时打开 Keil / STM32CubeProgrammer 独占调试器；对于老款 ST-Link V2，必要时可使用 Zadig 为其绑定标准 WinUSB 驱动。
-
----
-
-## 目录结构
-
-```text
-├── crates/elf-analyzer-wasm/   # 本地化 Rust DWARF/ELF + _SEGGER_RTT & RAM 段提取 Wasm 源码
-├── firmware/                   # MCU 端 AresPlot C99 协议栈与 SEGGER RTT 移植示例
-├── packages/mcp-bridge/        # 本地 Node.js MCP Bridge (stdio + HTTP /mcp <-> WebSocket)
-├── src/
-│   ├── components/             # Bento 子窗口 UI、WebGL 示波器、xterm 终端、Three.js 3D 姿态仪
-│   ├── core/                   # 零 GC 环形缓冲、协议解析器、WebSerial、ST-Link/DAP SWD & RTT 引擎
-│   ├── i18n/                   # 强类型对齐的中英双语词典 (zh-CN / en-US)
-│   ├── mcp/                    # 双模 WebMCP 工具集 (navigator.modelContext + Bridge Client)
-│   ├── store/                  # Zustand 状态与 localStorage 持久化
-│   └── worker/                 # 零拷贝 TypedArray 流解析与背压合并 Web Worker
-└── tests/                      # Vitest 单元测试与 Playwright E2E 自动化测试
+npm run mcp:bridge
 ```

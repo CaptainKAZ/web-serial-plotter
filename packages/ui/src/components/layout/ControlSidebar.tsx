@@ -26,9 +26,10 @@ import {
   type DataSourceType,
   type ProtocolType,
 } from '@plotter/core';
+import { aresLogoDark, aresLogoLight } from '../../assets/logos';
 import { appController } from '../../controller';
 import { VirtualAxesSection } from './VirtualAxesSection';
-import { evaluateCaptureReadiness, useAppStore, useT } from '../../store/useAppStore';
+import { evaluateCaptureReadiness, type PanelId, useAppStore, useT } from '../../store/useAppStore';
 import { CustomSelect } from '../common/CustomSelect';
 import { SubWindowShell } from './SubWindowShell';
 
@@ -148,6 +149,9 @@ const BaudRateCombo: React.FC<{
 export const ControlSidebar: React.FC = () => {
   const t = useT();
   const locale = useAppStore((s) => s.locale);
+  const theme = useAppStore((s) => s.theme);
+  const hostMode = useAppStore((s) => s.hostMode);
+  const toggleLocale = useAppStore((s) => s.toggleLocale);
   const dataSource = useAppStore((s) => s.dataSource);
   const protocol = useAppStore((s) => s.protocol);
   const customParserCode = useAppStore((s) => s.customParserCode);
@@ -195,6 +199,7 @@ export const ControlSidebar: React.FC = () => {
     simConfig,
     maxBufferPoints,
     locale,
+    hostMode,
   });
 
   // Buffer time estimation (100% parity with original v1 calculateBufferEstimate!)
@@ -297,7 +302,79 @@ export const ControlSidebar: React.FC = () => {
 
   return (
     <SubWindowShell panelId="sidebar" title={t.windows.sidebar} accentColor="teal">
-      <div className="flex-1 overflow-y-auto p-3 space-y-3.5 select-none">
+      <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-2.5 space-y-3 select-none">
+        {hostMode === 'vscode' && (
+          <section className="space-y-2 pb-2.5 border-b border-[var(--border-card)]">
+            <div className="flex items-center justify-between gap-1.5 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <img
+                  src={theme === 'dark' ? aresLogoDark : aresLogoLight}
+                  alt="ARES"
+                  className="h-4 w-auto object-contain shrink-0"
+                />
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    isRecording
+                      ? 'bg-teal-400 animate-pulse'
+                      : isConnected
+                        ? 'bg-emerald-400'
+                        : 'bg-slate-500/60'
+                  }`}
+                />
+                <span className="text-[10px] font-mono tabular-nums text-[var(--text-secondary)] truncate">
+                  {sampleRateHz.toLocaleString()} Hz
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleLocale}
+                  title="切换语言 / Switch Language"
+                  className="h-6 px-1.5 rounded-md text-[10px] font-semibold bg-[var(--bg-inset)] border border-[var(--border-control)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {locale === 'zh-CN' ? 'EN' : '中'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasBufferedData}
+                  onClick={() => appController.exportCsv()}
+                  title={t.sidebar.exportCsv}
+                  className="h-6 px-1.5 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 bg-[var(--bg-inset)] border border-[var(--border-control)] hover:border-teal-400/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Download className="w-3 h-3 shrink-0" />
+                  <span>CSV</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-[10px] font-semibold tracking-wide text-[var(--text-muted)] px-0.5 whitespace-nowrap truncate">
+                {locale === 'zh-CN' ? '仪器标签页' : 'Instrument Tabs'}
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {(
+                  [
+                    ['plot', locale === 'zh-CN' ? '波形示波器' : 'Waveform'],
+                    ['terminal', locale === 'zh-CN' ? '流式终端' : 'Terminal'],
+                    ['quat', locale === 'zh-CN' ? '3D 姿态' : '3D Attitude'],
+                    ['xy', locale === 'zh-CN' ? 'XY 轨迹' : 'XY Plot'],
+                    ['xyz', locale === 'zh-CN' ? '3D 轨迹' : '3D Path'],
+                    ['fft', locale === 'zh-CN' ? 'FFT 频谱' : 'FFT Spectrum'],
+                  ] as Array<[PanelId, string]>
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => appController.openHostPanel(id)}
+                    className="min-w-0 h-7 px-2 rounded-lg text-[11px] font-medium whitespace-nowrap truncate text-center bg-[var(--bg-inset)] border border-[var(--border-control)] hover:border-teal-400/50 hover:text-[var(--accent-teal)] text-[var(--text-secondary)] transition-colors cursor-pointer"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
         {/* 1. Always-Visible Capture, Buffer & CSV Export Section (100% parity with original v1!) */}
         <section className="space-y-2.5">
           <div className="flex items-center justify-between px-0.5">
@@ -312,7 +389,7 @@ export const ControlSidebar: React.FC = () => {
               [
                 ['simulated', Radio, 'SIM'],
                 ['webserial', Cable, 'UART'],
-                ['rtt', Cpu, 'SWD RTT'],
+                ['rtt', Cpu, 'RTT'],
               ] as Array<[DataSourceType, React.ElementType, string]>
             ).map(([ds, Icon, label]) => {
               const active = dataSource === ds;
@@ -321,7 +398,7 @@ export const ControlSidebar: React.FC = () => {
                   key={ds}
                   disabled={hardwareLocked && !active}
                   onClick={() => handleSwitchSource(ds)}
-                  className={`h-7 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-35 ${
+                  className={`min-w-0 h-7 px-1 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap truncate transition-all cursor-pointer disabled:opacity-35 ${
                     active
                       ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs border border-[var(--border-control)]'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -409,12 +486,12 @@ export const ControlSidebar: React.FC = () => {
             </button>
 
             {/* Prominent Download CSV + Clear Data Buttons */}
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5 [&>*]:min-w-0">
               <button
                 type="button"
                 disabled={!hasBufferedData}
                 onClick={() => appController.exportCsv()}
-                className="h-7 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 bg-[var(--bg-card)] border border-[var(--border-control)] hover:border-teal-400/50 text-[var(--text-primary)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                className="min-w-0 h-7 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap truncate bg-[var(--bg-card)] border border-[var(--border-control)] hover:border-teal-400/50 text-[var(--text-primary)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-[var(--accent-teal)] shrink-0" />
                 <span className="truncate">{t.sidebar.exportCsv}</span>
@@ -440,7 +517,7 @@ export const ControlSidebar: React.FC = () => {
               {t.sidebar.simSettings}
             </span>
             <div className="p-2.5 rounded-xl bg-[var(--bg-inset)] border border-[var(--border-card)] space-y-2">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-1.5 [&>*]:min-w-0">
                 <div className="space-y-1 min-w-0">
                   <span className="text-[11px] text-[var(--text-secondary)] block truncate">
                     {t.sidebar.simChannels}
@@ -528,7 +605,7 @@ export const ControlSidebar: React.FC = () => {
               </div>
 
               {/* Full Serial Framing Parameters: Data Bits, Stop Bits, Parity, Flow Control */}
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-1.5 [&>*]:min-w-0">
                 <div className="space-y-1 min-w-0">
                   <span className="text-[11px] text-[var(--text-secondary)] block truncate">
                     {t.sidebar.dataBits}
@@ -626,7 +703,7 @@ export const ControlSidebar: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-1.5 [&>*]:min-w-0">
                 <div className="space-y-1 min-w-0">
                   <span className="text-[11px] text-[var(--text-secondary)] block truncate">
                     {t.sidebar.swdClock}
@@ -668,7 +745,7 @@ export const ControlSidebar: React.FC = () => {
               </div>
 
               {rttConfig.scanMode === 'manual' && (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5 [&>*]:min-w-0">
                   <div className="space-y-1 min-w-0">
                     <span className="text-[11px] text-[var(--text-secondary)] block truncate">
                       {t.sidebar.ramStart}

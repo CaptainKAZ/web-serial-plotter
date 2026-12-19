@@ -244,7 +244,7 @@ export const StreamTerminal: React.FC = () => {
 
   const headerActions = (
     <>
-      <div className="inline-flex p-0.5 rounded-lg bg-[var(--bg-inset)] border border-[var(--border-control)] text-[10px] font-semibold">
+      <div className="inline-flex p-0.5 rounded-lg bg-[var(--bg-inset)] border border-[var(--border-control)] text-[10px] font-semibold shrink-0 whitespace-nowrap">
         <button
           onClick={() => setTerminalMode('str')}
           className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
@@ -267,7 +267,7 @@ export const StreamTerminal: React.FC = () => {
         </button>
       </div>
 
-      <div className="w-24">
+      <div className="w-24 shrink-0">
         <CustomSelect
           size="sm"
           mono
@@ -295,7 +295,7 @@ export const StreamTerminal: React.FC = () => {
       headerActions={headerActions}
     >
       {/* Live Numeric Telemetry Strip */}
-      <div className="shrink-0 px-3 py-1.5 border-b border-[var(--border-card)] bg-[var(--bg-inset)]/50 flex items-center gap-1.5 overflow-x-auto">
+      <div className="shrink-0 px-3 py-1.5 border-b border-[var(--border-card)] bg-[var(--bg-inset)]/50 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
         {latestValues.length === 0 ? (
           <span className="text-[11px] text-[var(--text-muted)]">
             {t.terminal.waitingData}
