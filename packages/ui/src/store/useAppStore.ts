@@ -270,7 +270,7 @@ export interface AppStoreState {
   serialConfig: SerialConfig;
   rttConfig: RttConfig;
   aresSampleRateHz: number;
-  terminalMode: 'str' | 'hex';
+  terminalMode: 'str' | 'parsed' | 'hex';
   terminalEncoding: string;
   plotFollow: boolean;
   plotAutoY: boolean;
@@ -326,7 +326,7 @@ export interface AppStoreState {
   updateSerialConfig: (patch: Partial<SerialConfig>) => void;
   updateRttConfig: (patch: Partial<RttConfig>) => void;
   setAresSampleRateHz: (hz: number) => void;
-  setTerminalMode: (mode: 'str' | 'hex') => void;
+  setTerminalMode: (mode: 'str' | 'parsed' | 'hex') => void;
   setTerminalEncoding: (enc: string) => void;
   setPlotFollow: (follow: boolean) => void;
   setPlotAutoY: (autoY: boolean) => void;
@@ -538,7 +538,18 @@ export const useAppStore = create<AppStoreState>()(
       setTheme: (theme) => set({ theme }),
       toggleTheme: () => set({ theme: get().theme === 'dark' ? 'light' : 'dark' }),
       setDataSource: (dataSource) => set({ dataSource }),
-      setProtocol: (protocol) => set({ protocol }),
+      setProtocol: (protocol) => {
+        const isBinaryProto = protocol === 'justfloat' || protocol === 'aresplot';
+        const curMode = get().terminalMode;
+        const nextMode = isBinaryProto
+          ? curMode === 'hex'
+            ? 'hex'
+            : 'parsed'
+          : curMode === 'parsed'
+            ? 'str'
+            : curMode;
+        set({ protocol, terminalMode: nextMode });
+      },
       setCustomParserCode: (customParserCode) => set({ customParserCode }),
       setMaxBufferPoints: (pts) => {
         const clamped = Math.max(1000, Math.min(2_000_000, Math.floor(pts || 120_000)));

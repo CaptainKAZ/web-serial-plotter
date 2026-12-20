@@ -145,6 +145,7 @@ class AppController {
   private lastConnectedStlinkId: string | null = null;
   private initialized = false;
   private readonly rawSubscribers = new Set<RawByteSubscriber>();
+  private readonly parsedLineSubscribers = new Set<(lines: string[]) => void>();
   private readonly terminalClearListeners = new Set<() => void>();
   private readonly rawHistoryRing = new Uint8Array(TERMINAL_HISTORY_CAP);
   private rawHistoryWritePos = 0;
@@ -324,6 +325,7 @@ class AppController {
           'isRecording',
           'sampleRateHz',
           'locale',
+          'terminalMode',
           'maxBufferPoints',
         ] as const;
         for (const k of syncKeys) {
@@ -399,6 +401,7 @@ class AppController {
       isRecording: s.isRecording,
       sampleRateHz: s.sampleRateHz,
       locale: s.locale,
+      terminalMode: s.terminalMode,
       maxBufferPoints: s.maxBufferPoints,
     });
   }
@@ -433,6 +436,7 @@ class AppController {
         'isRecording',
         'sampleRateHz',
         'locale',
+        'terminalMode',
         'maxBufferPoints',
       ] as const;
 
@@ -481,12 +485,16 @@ class AppController {
 
   private handleRemoteDecodedBatch(batch: DecodedBatchPayload): void {
     if (batch.frameCount > 0 && batch.channelCount > 0) {
-      this.ingestPhysicalFlatBatch(
-        batch.timestamps,
-        batch.values,
-        batch.frameCount,
-        batch.channelCount
-      );
+      const st = useAppStore.getState();
+      if (st.isRecording) {
+        this.ingestPhysicalFlatBatch(
+          batch.timestamps,
+          batch.values,
+          batch.frameCount,
+          batch.channelCount
+        );
+      }
+      this.emitParsedFrames(batch.timestamps, batch.values, batch.frameCount, batch.channelCount);
     }
     if (batch.rawStream && batch.rawStream.byteLength > 0) {
       this.recordRawTailBytes(batch.rawStream);
@@ -615,7 +623,8 @@ class AppController {
         case 'flatBatch': {
           if (!this.isLeader) break;
           const st = useAppStore.getState();
-          const hasFrames = st.isRecording && msg.frameCount > 0 && msg.channelCount > 0;
+          const hasDecoded = msg.frameCount > 0 && msg.channelCount > 0;
+          const hasFrames = st.isRecording && hasDecoded;
           if (hasFrames) {
             this.ingestPhysicalFlatBatch(
               msg.timestamps,
@@ -624,21 +633,25 @@ class AppController {
               msg.channelCount
             );
           }
+          if (hasDecoded) {
+            this.emitParsedFrames(msg.timestamps, msg.values, msg.frameCount, msg.channelCount);
+          }
           if (msg.rawStream && msg.rawStream.byteLength > 0) {
             this.recordRawTailBytes(msg.rawStream);
             for (const sub of this.rawSubscribers) {
               sub(msg.rawStream, msg.droppedRawBytes);
             }
           }
+          const forwardParsedFrames = hasFrames || (hasDecoded && st.terminalMode === 'parsed');
           if (
             this.hostBridge?.publishDecodedBatch &&
-            (hasFrames || (msg.rawStream && msg.rawStream.byteLength > 0))
+            (forwardParsedFrames || (msg.rawStream && msg.rawStream.byteLength > 0))
           ) {
             this.hostBridge.publishDecodedBatch({
-              timestamps: hasFrames ? msg.timestamps : new Float64Array(0),
-              values: hasFrames ? msg.values : new Float32Array(0),
-              frameCount: hasFrames ? msg.frameCount : 0,
-              channelCount: hasFrames ? msg.channelCount : 0,
+              timestamps: forwardParsedFrames ? msg.timestamps : new Float64Array(0),
+              values: forwardParsedFrames ? msg.values : new Float32Array(0),
+              frameCount: forwardParsedFrames ? msg.frameCount : 0,
+              channelCount: forwardParsedFrames ? msg.channelCount : 0,
               rawStream: msg.rawStream ?? undefined,
               droppedRawBytes: msg.droppedRawBytes,
             });
@@ -647,10 +660,16 @@ class AppController {
         }
         case 'ack': {
           this.handleAresplotAck(msg.payload);
+          this.emitParsedEventLine(
+            `\x1b[32m[ACK]\x1b[0m cmd=0x${msg.payload.ackCmdId.toString(16).padStart(2, '0')} status=${msg.payload.status}${msg.payload.maxMonitorVars !== null ? ` maxVars=${msg.payload.maxMonitorVars}` : ''}`
+          );
           break;
         }
         case 'mcuError': {
           toast.error(`MCU Error [0x${msg.errorCode.toString(16)}]: ${msg.message}`);
+          this.emitParsedEventLine(
+            `\x1b[31m[MCU ERR 0x${msg.errorCode.toString(16).padStart(2, '0')}]\x1b[0m ${msg.message}`
+          );
           break;
         }
         case 'warn': {
@@ -886,6 +905,57 @@ class AppController {
       this.rawSubscribers.delete(sub);
       this.syncWorkerRawForwardState();
     };
+  }
+
+  subscribeParsedLines(sub: (lines: string[]) => void): () => void {
+    this.parsedLineSubscribers.add(sub);
+    return () => {
+      this.parsedLineSubscribers.delete(sub);
+    };
+  }
+
+  private emitParsedEventLine(line: string): void {
+    if (this.parsedLineSubscribers.size === 0) return;
+    for (const sub of this.parsedLineSubscribers) {
+      sub([line]);
+    }
+  }
+
+  private emitParsedFrames(
+    timestamps: Float64Array,
+    values: Float32Array,
+    frameCount: number,
+    channelCount: number
+  ): void {
+    if (this.parsedLineSubscribers.size === 0 || frameCount <= 0 || channelCount <= 0) return;
+    const st = useAppStore.getState();
+    if (st.terminalMode !== 'parsed') return;
+    const maxLinesPerBatch = 6;
+    const startIdx = Math.max(0, frameCount - maxLinesPerBatch);
+    const lines: string[] = [];
+    if (startIdx > 0) {
+      lines.push(`\x1b[90m[... +${startIdx} frames ...]\x1b[0m`);
+    }
+    const protoTag = st.protocol.toUpperCase();
+    for (let f = startIdx; f < frameCount; f++) {
+      const base = f * channelCount;
+      const parts: string[] = [];
+      for (let c = 0; c < channelCount; c++) {
+        const chName = st.channels[c]?.name || `CH${c + 1}`;
+        const v = values[base + c];
+        const vStr = Number.isFinite(v)
+          ? Math.abs(v) >= 1000
+            ? v.toFixed(1)
+            : v.toFixed(4)
+          : String(v);
+        parts.push(`\x1b[36m${chName}\x1b[0m=${vStr}`);
+      }
+      const tsSec = timestamps[f] ? ((timestamps[f] % 1_000_000) / 1000).toFixed(3) : '0.000';
+      lines.push(`\x1b[90m[${protoTag} ${tsSec}s]\x1b[0m ${parts.join('  ')}`);
+    }
+    for (const sub of this.parsedLineSubscribers) {
+      sub(lines);
+    }
   }
 
   subscribeTerminalClear(listener: () => void): () => void {

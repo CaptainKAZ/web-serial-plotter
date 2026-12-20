@@ -33,6 +33,7 @@ export const StreamTerminal: React.FC = () => {
   const latestValues = useAppStore((s) => s.latestValues);
   const terminalMode = useAppStore((s) => s.terminalMode);
   const terminalEncoding = useAppStore((s) => s.terminalEncoding);
+  const locale = useAppStore((s) => s.locale);
   const isConnected = useAppStore((s) => s.isConnected);
   const dataSource = useAppStore((s) => s.dataSource);
   const setTerminalMode = useAppStore((s) => s.setTerminalMode);
@@ -79,7 +80,9 @@ export const StreamTerminal: React.FC = () => {
     let disposed = false;
     let flushInterval: ReturnType<typeof setInterval> | null = null;
     let unsub: (() => void) | null = null;
+    let unsubParsed: (() => void) | null = null;
     let unsubClear: (() => void) | null = null;
+    const parsedQueue: string[] = [];
     let ro: ResizeObserver | null = null;
 
     // Pre-allocated ring buffer for incoming terminal bytes (zero string concatenation spam!)
@@ -125,7 +128,18 @@ export const StreamTerminal: React.FC = () => {
       fitRef.current = fitAddon;
 
       flushInterval = setInterval(() => {
-        if (ringLen === 0 || !xtermRef.current || xtermWriteInFlight) return;
+        if (!xtermRef.current || xtermWriteInFlight) return;
+        const stMode = useAppStore.getState().terminalMode;
+        if (stMode === 'parsed') {
+          if (parsedQueue.length === 0) return;
+          const batchText = parsedQueue.splice(0, 64).join('\r\n') + '\r\n';
+          xtermWriteInFlight = true;
+          xtermRef.current.write(batchText, () => {
+            xtermWriteInFlight = false;
+          });
+          return;
+        }
+        if (ringLen === 0) return;
 
         const slice = new Uint8Array(ringLen);
         const start = (ringWritePos - ringLen + MAX_XTERM_BYTES_PER_TICK) % MAX_XTERM_BYTES_PER_TICK;
@@ -170,6 +184,7 @@ export const StreamTerminal: React.FC = () => {
       }, 32);
 
       unsub = appController.subscribeRawBytes((chunk, workerDropped) => {
+        if (useAppStore.getState().terminalMode === 'parsed') return;
         pendingDroppedBytes += workerDropped;
         const len = chunk.byteLength;
         if (len === 0) return;
@@ -197,10 +212,21 @@ export const StreamTerminal: React.FC = () => {
         ringLen += len;
       });
 
+      unsubParsed = appController.subscribeParsedLines((lines) => {
+        if (useAppStore.getState().terminalMode !== 'parsed') return;
+        for (const line of lines) {
+          parsedQueue.push(line);
+        }
+        if (parsedQueue.length > 200) {
+          parsedQueue.splice(0, parsedQueue.length - 200);
+        }
+      });
+
       unsubClear = appController.subscribeTerminalClear(() => {
         ringWritePos = 0;
         ringLen = 0;
         pendingDroppedBytes = 0;
+        parsedQueue.length = 0;
         xtermRef.current?.reset();
       });
 
@@ -221,6 +247,7 @@ export const StreamTerminal: React.FC = () => {
       cancelAnimationFrame(rafId);
       if (flushInterval) clearInterval(flushInterval);
       unsub?.();
+      unsubParsed?.();
       unsubClear?.();
       ro?.disconnect();
       xtermRef.current?.dispose();
@@ -247,6 +274,7 @@ export const StreamTerminal: React.FC = () => {
       <div className="inline-flex p-0.5 rounded-lg bg-[var(--bg-inset)] border border-[var(--border-control)] text-[10px] font-semibold shrink-0 whitespace-nowrap">
         <button
           onClick={() => setTerminalMode('str')}
+          title={locale === 'zh-CN' ? '原始文本流 (ASCII/UTF-8)' : 'Raw Text Stream (ASCII/UTF-8)'}
           className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
             terminalMode === 'str'
               ? 'bg-[var(--bg-card)] text-[var(--accent-teal)] shadow-2xs'
@@ -256,7 +284,23 @@ export const StreamTerminal: React.FC = () => {
           STR
         </button>
         <button
+          onClick={() => setTerminalMode('parsed')}
+          title={
+            locale === 'zh-CN'
+              ? '解析后协议文本（AresPlot / JustFloat 等非 ASCII 协议自动启用）'
+              : 'Parsed Protocol Text (auto-enabled for non-ASCII protocols)'
+          }
+          className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+            terminalMode === 'parsed'
+              ? 'bg-[var(--bg-card)] text-violet-400 shadow-2xs'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          {locale === 'zh-CN' ? '解析' : 'PARSED'}
+        </button>
+        <button
           onClick={() => setTerminalMode('hex')}
+          title={locale === 'zh-CN' ? '原始十六进制字节流' : 'Raw Hexadecimal Stream'}
           className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
             terminalMode === 'hex'
               ? 'bg-[var(--bg-card)] text-[var(--accent-orange)] shadow-2xs'
@@ -271,6 +315,7 @@ export const StreamTerminal: React.FC = () => {
         <CustomSelect
           size="sm"
           mono
+          disabled={terminalMode === 'parsed'}
           value={terminalEncoding}
           options={ENCODING_OPTIONS}
           onChange={(v) => setTerminalEncoding(v)}
