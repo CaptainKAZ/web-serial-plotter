@@ -142,6 +142,7 @@ class AppController {
   readonly ringBuffer = new ColumnarRingBuffer(120_000, 0);
   private worker: Worker | null = null;
   private transport: DataTransport | null = null;
+  private lastConnectedStlinkId: string | null = null;
   private initialized = false;
   private readonly rawSubscribers = new Set<RawByteSubscriber>();
   private readonly terminalClearListeners = new Set<() => void>();
@@ -1181,16 +1182,15 @@ class AppController {
         | Awaited<ReturnType<typeof listAuthorizedDapDevices>>['hidDevices'][number]
         | undefined;
 
-      if (st.rttConfig.probeType === 'stlink' && !options?.deviceId && !options?.autoSelectAuthorized) {
-        // Reuse an already-authorized ST-Link seamlessly so RTT reconnect needs no repeated chooser popup
-        const { devices } = await listAuthorizedStlinkDevices();
-        if (devices.length > 0) {
-          preUsb = devices[0];
-        }
-      }
-      if (options?.autoSelectAuthorized || options?.deviceId) {
-        if (st.rttConfig.probeType === 'stlink') {
-          const { devices } = await listAuthorizedStlinkDevices();
+      if (st.rttConfig.probeType === 'stlink' && !options?.forceChooser) {
+        const { summaries, devices } = await listAuthorizedStlinkDevices();
+        if (options?.deviceId) {
+          const matchedIdx = summaries.findIndex((item) => item.id === options.deviceId);
+          if (matchedIdx >= 0) {
+            preUsb = devices[matchedIdx];
+            this.lastConnectedStlinkId = summaries[matchedIdx].id;
+          }
+        } else if (options?.autoSelectAuthorized) {
           if (devices.length === 0) {
             st.setRuntimePatch({
               pendingPermissionPrompt: {
@@ -1204,7 +1204,22 @@ class AppController {
               'PERMISSION_REQUIRED: No authorized ST-Link USB probe found. Ask the user to click Connect once.'
             );
           }
+          const rememberedIdx = this.lastConnectedStlinkId
+            ? summaries.findIndex((item) => item.id === this.lastConnectedStlinkId)
+            : -1;
+          const pickIdx = rememberedIdx >= 0 ? rememberedIdx : 0;
+          preUsb = devices[pickIdx];
+          this.lastConnectedStlinkId = summaries[pickIdx]?.id ?? null;
+        } else if (devices.length === 1) {
+          // Single authorized ST-Link: reconnect seamlessly without repeated popup.
+          // When >= 2 ST-Links are authorized and none explicitly selected, leave preUsb undefined
+          // so the browser native WebUSB chooser lets the user pick the intended probe.
           preUsb = devices[0];
+          this.lastConnectedStlinkId = summaries[0]?.id ?? null;
+        }
+      }
+      if ((options?.autoSelectAuthorized || options?.deviceId) && !options?.forceChooser && st.rttConfig.probeType !== 'stlink') {
+        if (false) {
         } else {
           const { usbDevices, hidDevices } = await listAuthorizedDapDevices();
           if (usbDevices.length > 0) preUsb = usbDevices[0];

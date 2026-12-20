@@ -263,7 +263,7 @@ export const enUS: TranslationSchema = {
     disconnect: 'Disconnect',
     startRecord: 'Start Capture',
     stopRecord: 'Stop Capture',
-    exportCsv: 'Download CSV',
+    exportCsv: 'Export CSV',
     clearData: 'Clear Data',
     maxBufferPoints: 'Max Buffer Points',
     bufferUsage: 'Buffer Usage',

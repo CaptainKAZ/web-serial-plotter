@@ -37,13 +37,19 @@ export async function listAuthorizedStlinkDevices(): Promise<{
   }
   const all = await navigator.usb.getDevices();
   const devices = all.filter((d) => d.vendorId === STM_VENDOR_ID);
-  const summaries: AuthorizedDeviceSummary[] = devices.map((d, idx) => ({
-    id: `stlink_${idx}`,
-    kind: 'stlink-usb',
-    label: `${d.productName || 'ST-Link'} (0x${d.productId.toString(16).padStart(4, '0')})`,
-    vendorId: d.vendorId,
-    productId: d.productId,
-  }));
+  const summaries: AuthorizedDeviceSummary[] = devices.map((d, idx) => {
+    const rawSerial = (d.serialNumber || '').trim();
+    const shortSerial = rawSerial.length > 6 ? rawSerial.slice(-6) : rawSerial;
+    const pidHex = `0x${d.productId.toString(16).padStart(4, '0')}`;
+    const suffix = shortSerial ? `#${shortSerial}` : pidHex;
+    return {
+      id: rawSerial ? `stlink_${rawSerial}` : `stlink_${idx}_${pidHex}`,
+      kind: 'stlink-usb',
+      label: `${d.productName || 'ST-Link'} (${suffix})`,
+      vendorId: d.vendorId,
+      productId: d.productId,
+    };
+  });
   return { summaries, devices };
 }
 

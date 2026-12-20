@@ -288,6 +288,16 @@ export const FftSpectrumView: React.FC = () => {
       hudCtx.font = '10px "JetBrains Mono", ui-monospace, monospace';
       hudCtx.lineWidth = 1;
 
+      const formatLinearMag = (val: number): string => {
+        const abs = Math.abs(val);
+        if (abs === 0) return '0';
+        if (abs >= 100) return val.toFixed(1);
+        if (abs >= 1) return val.toFixed(2);
+        if (abs >= 0.01) return val.toFixed(3);
+        if (abs >= 1e-4) return `${(val * 1000).toFixed(2)}m`;
+        return val.toExponential(1);
+      };
+
       const yDivs = 5;
       hudCtx.textAlign = 'right';
       hudCtx.textBaseline = 'middle';
@@ -299,7 +309,7 @@ export const FftSpectrumView: React.FC = () => {
         hudCtx.moveTo(padLeft, Math.round(py) + 0.5);
         hudCtx.lineTo(padLeft + plotW, Math.round(py) + 0.5);
         hudCtx.stroke();
-        hudCtx.fillText(isDb ? `${v.toFixed(0)}dB` : v.toFixed(2), padLeft - 6, py);
+        hudCtx.fillText(isDb ? `${v.toFixed(0)}dB` : formatLinearMag(v), padLeft - 6, py);
       }
 
       const xDivs = 6;
@@ -366,7 +376,7 @@ export const FftSpectrumView: React.FC = () => {
         hudCtx.arc(px, clampedY, 3, 0, Math.PI * 2);
         hudCtx.fill();
 
-        const tag = `${idx + 1}: ${pk.freq.toFixed(1)}Hz (${isDb ? `${pk.db.toFixed(1)}dB` : pk.amp.toFixed(3)})`;
+        const tag = `${idx + 1}: ${pk.freq.toFixed(1)}Hz (${isDb ? `${pk.db.toFixed(1)}dB` : formatLinearMag(pk.amp)})`;
         hudCtx.font = 'bold 10px "JetBrains Mono", ui-monospace, monospace';
         const tw = Math.min(Math.max(40, plotW - 4), hudCtx.measureText(tag).width + 8);
         const lx = Math.max(padLeft + 2, Math.min(padLeft + plotW - tw - 2, px - tw / 2));

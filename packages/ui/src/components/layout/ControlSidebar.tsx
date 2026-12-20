@@ -27,6 +27,7 @@ import {
   type ProtocolType,
 } from '@plotter/core';
 import { aresLogoDark, aresLogoLight } from '../../assets/logos';
+import { listAuthorizedStlinkDevices, type AuthorizedDeviceSummary } from '@plotter/core';
 import { appController } from '../../controller';
 import { VirtualAxesSection } from './VirtualAxesSection';
 import { evaluateCaptureReadiness, type PanelId, useAppStore, useT } from '../../store/useAppStore';
@@ -184,6 +185,36 @@ export const ControlSidebar: React.FC = () => {
   const [quickSearch, setQuickSearch] = useState('');
   const [varInputValues, setVarInputValues] = useState<Record<string, string>>({});
   const [busyConnect, setBusyConnect] = useState(false);
+  const [authorizedStlinks, setAuthorizedStlinks] = useState<AuthorizedDeviceSummary[]>([]);
+  const [selectedStlinkId, setSelectedStlinkId] = useState<string>('auto');
+
+  const refreshAuthorizedStlinks = React.useCallback(async () => {
+    try {
+      const { summaries } = await listAuthorizedStlinkDevices();
+      setAuthorizedStlinks(summaries);
+      setSelectedStlinkId((prev) => {
+        if (prev === '__choose_new__') return prev;
+        if (prev !== 'auto' && summaries.some((d) => d.id === prev)) return prev;
+        return summaries.length === 1 ? summaries[0].id : 'auto';
+      });
+    } catch {
+      // Ignore if WebUSB unavailable
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (dataSource !== 'rtt' || rttConfig.probeType !== 'stlink') return;
+    void refreshAuthorizedStlinks();
+    const usb = (navigator as Navigator & { usb?: EventTarget }).usb;
+    if (!usb || typeof usb.addEventListener !== 'function') return;
+    const onUsbChange = () => void refreshAuthorizedStlinks();
+    usb.addEventListener('connect', onUsbChange);
+    usb.addEventListener('disconnect', onUsbChange);
+    return () => {
+      usb.removeEventListener('connect', onUsbChange);
+      usb.removeEventListener('disconnect', onUsbChange);
+    };
+  }, [dataSource, rttConfig.probeType, isConnected, refreshAuthorizedStlinks]);
   const [dragSlotIdx, setDragSlotIdx] = useState<number | null>(null);
 
   const hardwareLocked = dataSource !== 'simulated' && isConnected;
@@ -252,6 +283,15 @@ export const ControlSidebar: React.FC = () => {
     try {
       if (isConnected) {
         await appController.disconnect();
+      } else if (dataSource === 'rtt' && rttConfig.probeType === 'stlink') {
+        if (selectedStlinkId === '__choose_new__') {
+          await appController.connect({ forceChooser: true });
+        } else if (selectedStlinkId !== 'auto') {
+          await appController.connect({ deviceId: selectedStlinkId });
+        } else {
+          await appController.connect();
+        }
+        await refreshAuthorizedStlinks();
       } else {
         await appController.connect();
       }
@@ -692,6 +732,51 @@ export const ControlSidebar: React.FC = () => {
                   onChange={(v) => updateRttConfig({ probeType: v })}
                 />
               </div>
+
+              {rttConfig.probeType === 'stlink' && (
+                <div className="space-y-1 min-w-0">
+                  <span className="text-[11px] text-[var(--text-secondary)] block truncate">
+                    {locale === 'zh-CN' ? '目标探针 (多设备选择)' : 'Target Probe'}
+                  </span>
+                  <CustomSelect
+                    mono
+                    disabled={isConnected}
+                    value={selectedStlinkId}
+                    options={[
+                      ...(authorizedStlinks.length === 0
+                        ? [
+                            {
+                              value: 'auto',
+                              label:
+                                locale === 'zh-CN'
+                                  ? '首次连接弹窗选择 ST-Link'
+                                  : 'Choose ST-Link on Connect',
+                            },
+                          ]
+                        : authorizedStlinks.length > 1
+                          ? [
+                              {
+                                value: 'auto',
+                                label:
+                                  locale === 'zh-CN'
+                                    ? `每次连接弹窗选择 (${authorizedStlinks.length} 台)`
+                                    : `Ask on Connect (${authorizedStlinks.length} probes)`,
+                              },
+                            ]
+                          : []),
+                      ...authorizedStlinks.map((d) => ({ value: d.id, label: d.label })),
+                      {
+                        value: '__choose_new__',
+                        label:
+                          locale === 'zh-CN'
+                            ? '+ 选择 / 授权其他 ST-Link...'
+                            : '+ Choose / Authorize Another ST-Link...',
+                      },
+                    ]}
+                    onChange={(v) => setSelectedStlinkId(v)}
+                  />
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-1.5 [&>*]:min-w-0">
                 <div className="space-y-1 min-w-0">

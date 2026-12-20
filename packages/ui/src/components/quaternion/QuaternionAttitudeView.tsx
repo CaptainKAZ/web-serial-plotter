@@ -927,7 +927,7 @@ export const QuaternionAttitudeView: React.FC = () => {
         </div>
 
         {configOpen && (
-          <div className="absolute top-2.5 right-2.5 w-72 max-w-[calc(100%-20px)] max-h-[calc(100%-20px)] overflow-y-auto p-3 rounded-xl shadow-2xl border border-[var(--border-control)] bg-[var(--bg-card)]/95 backdrop-blur-md z-20 space-y-2.5">
+          <div className="absolute inset-y-2 right-2 w-72 max-w-[calc(100%-16px)] max-h-[calc(100%-16px)] overflow-y-auto p-2.5 rounded-xl shadow-2xl border border-[var(--border-control)] bg-[var(--bg-card)]/95 backdrop-blur-md z-20 space-y-2 flex flex-col">
             {/* Rotation Mode Segmented Switch */}
             <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[var(--bg-inset)] border border-[var(--border-control)]">
               <button
