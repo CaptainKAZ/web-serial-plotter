@@ -135,24 +135,9 @@
           "group": "navigation@1"
         },
         {
-          "command": "serialPlotter.openPlot",
-          "when": "view == serialPlotter.sidebar",
-          "group": "navigation@2"
-        },
-        {
           "command": "serialPlotter.loadElf",
           "when": "view == serialPlotter.sidebar",
           "group": "navigation@3"
-        },
-        {
-          "command": "serialPlotter.connectRtt",
-          "when": "view == serialPlotter.sidebar",
-          "group": "navigation@4"
-        },
-        {
-          "command": "serialPlotter.exportCsv",
-          "when": "view == serialPlotter.sidebar",
-          "group": "navigation@5"
         }
       ],
       "explorer/context": [

@@ -334,16 +334,6 @@ export const ControlSidebar: React.FC = () => {
                 >
                   {locale === 'zh-CN' ? 'EN' : '中'}
                 </button>
-                <button
-                  type="button"
-                  disabled={!hasBufferedData}
-                  onClick={() => appController.exportCsv()}
-                  title={t.sidebar.exportCsv}
-                  className="h-6 px-1.5 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 bg-[var(--bg-inset)] border border-[var(--border-control)] hover:border-teal-400/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Download className="w-3 h-3 shrink-0" />
-                  <span>CSV</span>
-                </button>
               </div>
             </div>
 
