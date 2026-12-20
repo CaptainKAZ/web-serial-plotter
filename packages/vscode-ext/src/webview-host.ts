@@ -116,6 +116,7 @@ export class PlotterWebviewHost implements vscode.WebviewViewProvider, vscode.Di
   private clientSeq = 0;
   private rpcCounter = 0;
   private autoConnectOnInit = false;
+  private pendingElf: { fileName: string; bytes: Uint8Array } | null = null;
   private primaryTotalIngested = 0;
   private primaryDroppedRaw = 0;
 
@@ -263,7 +264,13 @@ export class PlotterWebviewHost implements vscode.WebviewViewProvider, vscode.Di
   }
 
   async loadElf(elfBytes: Uint8Array, fileName: string): Promise<LoadElfResult> {
-    const leader = await this.ensureLeaderReady();
+    const leader = this.getLeaderClient();
+    if (!leader) {
+      // Cache silently without opening/stealing focus to Waveform Scope; sync once user opens Plotter
+      this.pendingElf = { fileName, bytes: elfBytes.slice() };
+      return { rttAddress: null, symbolCount: 0 };
+    }
+    this.pendingElf = null;
     const res = await this.sendRpcToClient(leader, 'loadElf', {
       fileName,
       payloadBase64: encodeBase64(elfBytes),
@@ -499,7 +506,18 @@ export class PlotterWebviewHost implements vscode.WebviewViewProvider, vscode.Di
           sharedState: this.sharedStateCache,
           autoConnectRtt: this.autoConnectOnInit && sender.clientId === this.leaderClientId,
         });
-        if (sender.clientId === this.leaderClientId) this.autoConnectOnInit = false;
+        if (sender.clientId === this.leaderClientId) {
+          this.autoConnectOnInit = false;
+          if (this.pendingElf) {
+            const queued = this.pendingElf;
+            this.pendingElf = null;
+            void this.sendRpcToClient(sender, 'loadElf', {
+              fileName: queued.fileName,
+              payloadBase64: encodeBase64(queued.bytes),
+              byteLength: queued.bytes.byteLength,
+            }).catch(() => {});
+          }
+        }
         sender.coalescer.resetWindow();
         if (sender.clientId !== this.leaderClientId) {
           void this.syncSnapshotToNewClient(sender);
