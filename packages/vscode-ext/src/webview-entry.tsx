@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   appController,
   PlotterWorkbench,
+  useAppStore,
   type DecodedBatchPayload,
   type HostBridgeStreamPacket,
   type PanelId,
@@ -209,7 +210,7 @@ function createUiHostBridge(): { bridge: UiPlotterHostBridge; singlePanel?: Pane
         }
         case 'suspendHardwareProbe': {
           suspended = true;
-          const snap = appController.getStateSnapshot();
+          const snap = useAppStore.getState();
           resumeAfterSuspend = {
             wasConnected: Boolean(snap.isConnected),
             wasRecording: Boolean(snap.isRecording),
