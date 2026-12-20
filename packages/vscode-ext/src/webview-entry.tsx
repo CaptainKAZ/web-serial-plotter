@@ -226,8 +226,22 @@ function createUiHostBridge(): { bridge: UiPlotterHostBridge; singlePanel?: Pane
           const prev = resumeAfterSuspend;
           resumeAfterSuspend = null;
           if (prev?.wasConnected) {
-            await appController.connect({ autoSelectAuthorized: true }).catch(() => {});
-            if (prev.wasRecording) {
+            // Allow newly-reset MCU firmware time to initialize SRAM & _SEGGER_RTT before re-attaching
+            await new Promise((r) => setTimeout(r, 250));
+            let reconnected = false;
+            try {
+              await appController.connect({ autoSelectAuthorized: true });
+              reconnected = true;
+            } catch {
+              await new Promise((r) => setTimeout(r, 450));
+              try {
+                await appController.connect({ autoSelectAuthorized: true });
+                reconnected = true;
+              } catch {
+                reconnected = false;
+              }
+            }
+            if (reconnected && prev.wasRecording) {
               await appController.startRecording().catch(() => {});
             }
           }

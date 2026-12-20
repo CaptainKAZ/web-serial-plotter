@@ -287,13 +287,15 @@ export class PlotterWebviewHost implements vscode.WebviewViewProvider, vscode.Di
   }
 
   async suspendHardwareProbe(reason: string): Promise<void> {
-    const leader = await this.ensureLeaderReady();
-    await this.sendRpcToClient(leader, 'suspendHardwareProbe', { reason });
+    const leader = this.getLeaderClient();
+    if (!leader) return;
+    await this.sendRpcToClient(leader, 'suspendHardwareProbe', { reason }, 5000);
   }
 
   async resumeHardwareProbe(): Promise<void> {
-    const leader = await this.ensureLeaderReady();
-    await this.sendRpcToClient(leader, 'resumeHardwareProbe', {});
+    const leader = this.getLeaderClient();
+    if (!leader) return;
+    await this.sendRpcToClient(leader, 'resumeHardwareProbe', {}, 8000);
   }
 
   async invokeTool(toolName: string, args: Record<string, unknown>): Promise<unknown> {

@@ -180,6 +180,7 @@ export class CmsisDapProbe implements SwdMemoryProbe {
   private adi: ADI | null = null;
   private transport: Transport | null = null;
   private connected = false;
+  private closing = false;
   private ioLock: Promise<void> = Promise.resolve();
   private readonly swdClockHz: number;
   private readonly preferredMode: 'auto' | 'webusb' | 'webhid';
@@ -206,6 +207,7 @@ export class CmsisDapProbe implements SwdMemoryProbe {
     if (this.connected) {
       await this.disconnect();
     }
+    this.closing = false;
 
     const transport = await this.acquireTransport();
     const adi = new ADI(transport, 1 as DAPProtocol, this.swdClockHz);
@@ -216,17 +218,35 @@ export class CmsisDapProbe implements SwdMemoryProbe {
     this.connected = true;
   }
 
+  private async withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => resolve(undefined), ms);
+        }),
+      ]);
+    } catch {
+      return undefined;
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+  }
+
   async disconnect(): Promise<void> {
+    this.closing = true;
+    this.connected = false;
+    await this.withTimeout(this.ioLock, 600);
     const adi = this.adi;
     const tr = this.transport;
     this.adi = null;
     this.transport = null;
-    this.connected = false;
 
     if (adi) {
-      await adi.disconnect().catch(() => {});
+      await this.withTimeout(adi.disconnect().catch(() => {}), 500);
     } else if (tr) {
-      await tr.close().catch(() => {});
+      await this.withTimeout(tr.close().catch(() => {}), 500);
     }
   }
 
@@ -236,7 +256,7 @@ export class CmsisDapProbe implements SwdMemoryProbe {
         address,
         length,
         async (alignedAddr, wordCount) => {
-          if (!this.adi) throw new Error('CMSIS-DAP not connected.');
+          if (this.closing || !this.adi) throw new Error('CMSIS-DAP not connected.');
           return this.adi.readBlock(alignedAddr >>> 0, wordCount);
         },
         512
@@ -250,11 +270,11 @@ export class CmsisDapProbe implements SwdMemoryProbe {
         address,
         data,
         async (alignedAddr) => {
-          if (!this.adi) throw new Error('CMSIS-DAP not connected.');
+          if (this.closing || !this.adi) throw new Error('CMSIS-DAP not connected.');
           return (await this.adi.readMem32(alignedAddr >>> 0)) >>> 0;
         },
         async (alignedAddr, words) => {
-          if (!this.adi) throw new Error('CMSIS-DAP not connected.');
+          if (this.closing || !this.adi) throw new Error('CMSIS-DAP not connected.');
           await this.adi.writeBlock(alignedAddr >>> 0, words);
         },
         512
@@ -264,14 +284,14 @@ export class CmsisDapProbe implements SwdMemoryProbe {
 
   async readUint32(address: number): Promise<number> {
     return this.serialized(async () => {
-      if (!this.adi) throw new Error('CMSIS-DAP not connected.');
+      if (this.closing || !this.adi) throw new Error('CMSIS-DAP not connected.');
       return ((await this.adi.readMem32((address & ~3) >>> 0)) >>> 0);
     });
   }
 
   async writeUint32(address: number, value: number): Promise<void> {
     return this.serialized(async () => {
-      if (!this.adi) throw new Error('CMSIS-DAP not connected.');
+      if (this.closing || !this.adi) throw new Error('CMSIS-DAP not connected.');
       await this.adi.writeMem32((address & ~3) >>> 0, value >>> 0);
     });
   }

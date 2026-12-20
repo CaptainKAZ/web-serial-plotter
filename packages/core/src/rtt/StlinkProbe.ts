@@ -58,6 +58,7 @@ export class StlinkProbe implements SwdMemoryProbe {
   private epIn = 1;
   private epOut = 2;
   private connected = false;
+  private closing = false;
   private ioLock: Promise<void> = Promise.resolve();
   private readonly swdClockHz: number;
   private readonly preselectedDevice?: USBDevice;
@@ -75,6 +76,7 @@ export class StlinkProbe implements SwdMemoryProbe {
     if (this.connected) {
       await this.disconnect();
     }
+    this.closing = false;
     if (typeof navigator === 'undefined' || !navigator.usb) {
       throw new Error('WebUSB API is not supported in this browser.');
     }
@@ -168,10 +170,30 @@ export class StlinkProbe implements SwdMemoryProbe {
     this.connected = true;
   }
 
+  private async withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => resolve(undefined), ms);
+        }),
+      ]);
+    } catch {
+      return undefined;
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+  }
+
   async disconnect(): Promise<void> {
+    this.closing = true;
+    this.connected = false;
+    // Drain any in-flight SWD transaction before sending DEBUG_EXIT / closing WinUSB interface
+    await this.withTimeout(this.ioLock, 600);
+
     const dev = this.device;
     this.device = null;
-    this.connected = false;
     if (!dev) return;
 
     try {
@@ -179,9 +201,9 @@ export class StlinkProbe implements SwdMemoryProbe {
         const cmd = new Uint8Array(16);
         cmd[0] = STLINK_DEBUG_COMMAND;
         cmd[1] = STLINK_DEBUG_EXIT;
-        await dev.transferOut(this.epOut, cmd).catch(() => {});
-        await dev.releaseInterface(this.interfaceNumber).catch(() => {});
-        await dev.close().catch(() => {});
+        await this.withTimeout(dev.transferOut(this.epOut, cmd).catch(() => {}), 400);
+        await this.withTimeout(dev.releaseInterface(this.interfaceNumber).catch(() => {}), 500);
+        await this.withTimeout(dev.close().catch(() => {}), 500);
       }
     } catch {
       // Ignore teardown errors
@@ -316,7 +338,7 @@ export class StlinkProbe implements SwdMemoryProbe {
   }
 
   private async rawOut(data: Uint8Array): Promise<void> {
-    if (!this.device) throw new Error('ST-Link USB device is not open.');
+    if (this.closing || !this.device) throw new Error('ST-Link USB device is not open.');
     const res = await this.device.transferOut(
       this.epOut,
       data as unknown as BufferSource
@@ -327,7 +349,7 @@ export class StlinkProbe implements SwdMemoryProbe {
   }
 
   private async rawIn(length: number): Promise<Uint8Array> {
-    if (!this.device) throw new Error('ST-Link USB device is not open.');
+    if (this.closing || !this.device) throw new Error('ST-Link USB device is not open.');
     const res = await this.device.transferIn(this.epIn, length);
     if (res.status !== 'ok' || !res.data) {
       throw new Error(`ST-Link USB transferIn failed: ${res.status}`);
