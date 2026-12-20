@@ -1106,8 +1106,23 @@ class AppController {
       customCode: st.customParserCode,
     });
 
-    // VS Code Webview HostBridge 优先走宿主传输层
-    if (this.hostBridge?.hostMode === 'vscode' && this.hostBridge.transport) {
+    // VS Code Webview HostBridge：若当前 Webview 具备原生 WebUSB/WebHID/WebSerial 能力，
+    // 优先直连浏览器真实硬件传输层，避免被空壳 HostBridgeDataTransport 截胡。
+    const canUseBrowserRtt =
+      st.dataSource === 'rtt' &&
+      ((st.rttConfig.probeType === 'stlink' && typeof navigator !== 'undefined' && Boolean(navigator.usb)) ||
+        (st.rttConfig.probeType === 'cmsis-dap' &&
+          typeof navigator !== 'undefined' &&
+          Boolean((navigator as unknown as { hid?: unknown }).hid || navigator.usb)));
+    const canUseBrowserSerial =
+      st.dataSource === 'webserial' && typeof navigator !== 'undefined' && Boolean(navigator.serial);
+
+    if (
+      this.hostBridge?.hostMode === 'vscode' &&
+      this.hostBridge.transport &&
+      !canUseBrowserRtt &&
+      !canUseBrowserSerial
+    ) {
       const hostTr = new HostBridgeDataTransport(this.hostBridge);
       hostTr.onData((chunk) => {
         const copy = new Uint8Array(chunk);
@@ -1166,6 +1181,13 @@ class AppController {
         | Awaited<ReturnType<typeof listAuthorizedDapDevices>>['hidDevices'][number]
         | undefined;
 
+      if (st.rttConfig.probeType === 'stlink' && !options?.deviceId && !options?.autoSelectAuthorized) {
+        // Reuse an already-authorized ST-Link seamlessly so RTT reconnect needs no repeated chooser popup
+        const { devices } = await listAuthorizedStlinkDevices();
+        if (devices.length > 0) {
+          preUsb = devices[0];
+        }
+      }
       if (options?.autoSelectAuthorized || options?.deviceId) {
         if (st.rttConfig.probeType === 'stlink') {
           const { devices } = await listAuthorizedStlinkDevices();
@@ -1222,6 +1244,16 @@ class AppController {
       rttTr.onDisconnect((reason) => this.handleTransportDisconnected(reason));
       await rttTr.connect();
       this.transport = rttTr;
+      const unsubRttCh = useAppStore.subscribe((next, prev) => {
+        if (
+          this.transport === rttTr &&
+          (next.rttConfig.upChannel !== prev.rttConfig.upChannel ||
+            next.rttConfig.downChannel !== prev.rttConfig.downChannel)
+        ) {
+          rttTr.setChannels(next.rttConfig.upChannel, next.rttConfig.downChannel);
+        }
+      });
+      rttTr.onDisconnect(() => unsubRttCh());
     }
 
     st.setRuntimePatch({
@@ -1286,6 +1318,9 @@ class AppController {
     });
     if (!readiness.canToggle) {
       throw new Error(readiness.reason);
+    }
+    if (this.transport instanceof RttTransport) {
+      this.transport.setChannels(st.rttConfig.upChannel, st.rttConfig.downChannel);
     }
 
     if (st.dataSource === 'simulated') {

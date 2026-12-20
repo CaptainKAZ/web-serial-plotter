@@ -117,6 +117,7 @@ function createUiHostBridge(): { bridge: UiPlotterHostBridge; singlePanel?: Pane
   let activeBroadcast: BroadcastChannel | null = null;
   let workbenchApi: PlotterWorkbenchApi | null = null;
   let suspended = false;
+  let resumeAfterSuspend: { wasConnected: boolean; wasRecording: boolean } | null = null;
   let isConnected = true;
   let isLeader = singlePanel === 'sidebar' || !singlePanel;
 
@@ -208,11 +209,27 @@ function createUiHostBridge(): { bridge: UiPlotterHostBridge; singlePanel?: Pane
         }
         case 'suspendHardwareProbe': {
           suspended = true;
+          const snap = appController.getStateSnapshot();
+          resumeAfterSuspend = {
+            wasConnected: Boolean(snap.isConnected),
+            wasRecording: Boolean(snap.isRecording),
+          };
+          if (snap.isConnected) {
+            await appController.disconnect().catch(() => {});
+          }
           result = { suspended: true, reason: String(params.reason ?? 'host-suspend') };
           break;
         }
         case 'resumeHardwareProbe': {
           suspended = false;
+          const prev = resumeAfterSuspend;
+          resumeAfterSuspend = null;
+          if (prev?.wasConnected) {
+            await appController.connect({ autoSelectAuthorized: true }).catch(() => {});
+            if (prev.wasRecording) {
+              await appController.startRecording().catch(() => {});
+            }
+          }
           result = { suspended: false };
           break;
         }
