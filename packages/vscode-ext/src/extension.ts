@@ -113,11 +113,19 @@ export function activate(context: vscode.ExtensionContext): SerialPlotterExtensi
     configureMathViews: (config) => host.invokeTool('configure_math_views', config),
     getChannelStats: (channels) => host.invokeTool('get_channel_stats', { channels }),
     getFftReport: (channel, options) => host.invokeTool('get_fft_report', { channel, ...(options ?? {}) }),
-    getStatus: async () => ({
-      connected: true,
-      mode: 'vscode-webview',
-      ...host.getBackpressureStats(),
-    }),
+    getStatus: async () => {
+      const hw = await host.getHardwareStatus().catch(() => ({
+        hardwareConnected: false,
+        openedProbeCount: 0,
+      }));
+      return {
+        connected: hw.hardwareConnected,
+        hardwareConnected: hw.hardwareConnected,
+        openedProbeCount: hw.openedProbeCount,
+        mode: 'vscode-webview',
+        ...host.getBackpressureStats(),
+      };
+    },
   };
 
   return api;

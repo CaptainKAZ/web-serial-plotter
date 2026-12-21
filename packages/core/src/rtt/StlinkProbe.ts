@@ -93,87 +93,103 @@ export class StlinkProbe implements SwdMemoryProbe {
         filters: [{ vendorId: STM_VENDOR_ID }],
       }));
 
-    await dev.open();
-    if (!dev.configuration) {
-      await dev.selectConfiguration(1);
-    }
-
-    const config = dev.configuration;
-    if (!config || config.interfaces.length === 0) {
-      throw new Error('ST-Link USB configuration has no interfaces.');
-    }
-
-    // ST-Link debug interface is always vendor-specific class (0xFF), typically interface 0
-    const debugIface =
-      config.interfaces.find((iface) =>
-        iface.alternates.some((alt) => alt.interfaceClass === 0xff)
-      ) ?? config.interfaces[0];
-
-    this.interfaceNumber = debugIface.interfaceNumber;
-    await dev.claimInterface(this.interfaceNumber);
-
-    const alt =
-      debugIface.alternates.find((a) => a.interfaceClass === 0xff) ??
-      debugIface.alternates[0];
-
-    const inEndpoint = alt.endpoints.find(
-      (e) => e.direction === 'in' && e.type === 'bulk'
-    );
-    // On ST-Link V2-1/V3: EP1 IN, EP1 OUT (debug) and EP2 IN (trace). Pick the first bulk OUT!
-    const outEndpoint = alt.endpoints.find(
-      (e) => e.direction === 'out' && e.type === 'bulk'
-    );
-
-    if (!inEndpoint || !outEndpoint) {
-      throw new Error('Could not locate ST-Link USB bulk IN/OUT endpoints.');
-    }
-
-    this.epIn = inEndpoint.endpointNumber;
-    this.epOut = outEndpoint.endpointNumber;
-    this.device = dev;
-
-    // 1. Check current ST-Link mode and exit DFU if needed
-    const modeResp = await this.xferCommand([STLINK_GET_CURRENT_MODE], 2);
-    if (modeResp[0] === STLINK_DEV_DFU_MODE) {
-      await this.xferCommand([STLINK_DFU_COMMAND, STLINK_DFU_EXIT], 0);
-    }
-
-    // 2. Set SWD clock frequency for V2 (best-effort; V3 ignores V2 freq table gracefully)
-    const divisor = this.mapSwdFreqDivisor(this.swdClockHz);
+    let claimedIface: number | null = null;
     try {
-      await this.xferCommand(
-        [
-          STLINK_DEBUG_COMMAND,
-          STLINK_DEBUG_APIV2_SWD_SET_FREQ,
-          divisor & 0xff,
-          (divisor >>> 8) & 0xff,
-        ],
-        2
-      );
-    } catch {
-      // V3 firmware uses extended frequency API; default SWD clock is already >= 4MHz
-    }
-
-    // 3. Enter SWD mode (APIV2_ENTER = 0x30, NO_RESET = 0xA3) if not already in DEBUG mode
-    const modeAfter = await this.xferCommand([STLINK_GET_CURRENT_MODE], 2);
-    if (modeAfter[0] !== STLINK_DEV_DEBUG_MODE) {
-      const enterResp = await this.xferCommand(
-        [STLINK_DEBUG_COMMAND, STLINK_DEBUG_APIV2_ENTER, STLINK_DEBUG_ENTER_SWD_NO_RESET],
-        2
-      );
-      if (enterResp[0] !== STLINK_OK && enterResp[0] !== STLINK_FALSE) {
-        throw new Error(`ST-Link failed to enter SWD mode (status=0x${enterResp[0].toString(16)})`);
+      if (!dev.opened) {
+        await dev.open();
       }
-    }
+      if (!dev.configuration) {
+        await dev.selectConfiguration(1);
+      }
 
-    // 4. Ensure Debug/System power-up in DP CTRL/STAT (0x50000000) without halting CPU
-    try {
-      await this.writeDapReg(0xffff, 0x04, 0x5000_0000);
-    } catch {
-      // Non-fatal if firmware handles DP power automatically
-    }
+      const config = dev.configuration;
+      if (!config || config.interfaces.length === 0) {
+        throw new Error('ST-Link USB configuration has no interfaces.');
+      }
 
-    this.connected = true;
+      // ST-Link debug interface is always vendor-specific class (0xFF), typically interface 0
+      const debugIface =
+        config.interfaces.find((iface) =>
+          iface.alternates.some((alt) => alt.interfaceClass === 0xff)
+        ) ?? config.interfaces[0];
+
+      this.interfaceNumber = debugIface.interfaceNumber;
+      await dev.claimInterface(this.interfaceNumber);
+      claimedIface = this.interfaceNumber;
+
+      const alt =
+        debugIface.alternates.find((a) => a.interfaceClass === 0xff) ??
+        debugIface.alternates[0];
+
+      const inEndpoint = alt.endpoints.find(
+        (e) => e.direction === 'in' && e.type === 'bulk'
+      );
+      // On ST-Link V2-1/V3: EP1 IN, EP1 OUT (debug) and EP2 IN (trace). Pick the first bulk OUT!
+      const outEndpoint = alt.endpoints.find(
+        (e) => e.direction === 'out' && e.type === 'bulk'
+      );
+
+      if (!inEndpoint || !outEndpoint) {
+        throw new Error('Could not locate ST-Link USB bulk IN/OUT endpoints.');
+      }
+
+      this.epIn = inEndpoint.endpointNumber;
+      this.epOut = outEndpoint.endpointNumber;
+      this.device = dev;
+
+      // 1. Check current ST-Link mode and exit DFU if needed
+      const modeResp = await this.xferCommand([STLINK_GET_CURRENT_MODE], 2);
+      if (modeResp[0] === STLINK_DEV_DFU_MODE) {
+        await this.xferCommand([STLINK_DFU_COMMAND, STLINK_DFU_EXIT], 0);
+      }
+
+      // 2. Set SWD clock frequency for V2 (best-effort; V3 ignores V2 freq table gracefully)
+      const divisor = this.mapSwdFreqDivisor(this.swdClockHz);
+      try {
+        await this.xferCommand(
+          [
+            STLINK_DEBUG_COMMAND,
+            STLINK_DEBUG_APIV2_SWD_SET_FREQ,
+            divisor & 0xff,
+            (divisor >>> 8) & 0xff,
+          ],
+          2
+        );
+      } catch {
+        // V3 firmware uses extended frequency API; default SWD clock is already >= 4MHz
+      }
+
+      // 3. Enter SWD mode (APIV2_ENTER = 0x30, NO_RESET = 0xA3) if not already in DEBUG mode
+      const modeAfter = await this.xferCommand([STLINK_GET_CURRENT_MODE], 2);
+      if (modeAfter[0] !== STLINK_DEV_DEBUG_MODE) {
+        const enterResp = await this.xferCommand(
+          [STLINK_DEBUG_COMMAND, STLINK_DEBUG_APIV2_ENTER, STLINK_DEBUG_ENTER_SWD_NO_RESET],
+          2
+        );
+        if (enterResp[0] !== STLINK_OK && enterResp[0] !== STLINK_FALSE) {
+          throw new Error(`ST-Link failed to enter SWD mode (status=0x${enterResp[0].toString(16)})`);
+        }
+      }
+
+      // 4. Ensure Debug/System power-up in DP CTRL/STAT (0x50000000) without halting CPU
+      try {
+        await this.writeDapReg(0xffff, 0x04, 0x5000_0000);
+      } catch {
+        // Non-fatal if firmware handles DP power automatically
+      }
+
+      this.connected = true;
+    } catch (err) {
+      this.connected = false;
+      this.device = null;
+      if (claimedIface !== null) {
+        await this.withTimeout(dev.releaseInterface(claimedIface).catch(() => {}), 400);
+      }
+      if (dev.opened) {
+        await this.withTimeout(dev.close().catch(() => {}), 500);
+      }
+      throw err;
+    }
   }
 
   private async withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {

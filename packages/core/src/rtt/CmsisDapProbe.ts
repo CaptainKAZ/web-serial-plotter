@@ -211,7 +211,13 @@ export class CmsisDapProbe implements SwdMemoryProbe {
 
     const transport = await this.acquireTransport();
     const adi = new ADI(transport, 1 as DAPProtocol, this.swdClockHz);
-    await adi.connect();
+    try {
+      await adi.connect();
+    } catch (err) {
+      await this.withTimeout(adi.disconnect().catch(() => {}), 400);
+      await this.withTimeout(transport.close().catch(() => {}), 500);
+      throw err;
+    }
 
     this.transport = transport;
     this.adi = adi;
@@ -245,7 +251,8 @@ export class CmsisDapProbe implements SwdMemoryProbe {
 
     if (adi) {
       await this.withTimeout(adi.disconnect().catch(() => {}), 500);
-    } else if (tr) {
+    }
+    if (tr) {
       await this.withTimeout(tr.close().catch(() => {}), 500);
     }
   }

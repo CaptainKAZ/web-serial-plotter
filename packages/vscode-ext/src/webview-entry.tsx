@@ -218,7 +218,85 @@ function createUiHostBridge(): { bridge: UiPlotterHostBridge; singlePanel?: Pane
           if (snap.isConnected) {
             await appController.disconnect().catch(() => {});
           }
-          result = { suspended: true, reason: String(params.reason ?? 'host-suspend') };
+          // Unconditionally sweep any orphaned opened WebUSB / WebHID handles in this iframe
+          const nav = navigator as unknown as {
+            usb?: {
+              getDevices?(): Promise<
+                Array<{
+                  opened: boolean;
+                  configuration?: { interfaces?: Array<{ interfaceNumber: number; claimed?: boolean }> } | null;
+                  releaseInterface?(iface: number): Promise<void>;
+                  close(): Promise<void>;
+                }>
+              >;
+            };
+            hid?: {
+              getDevices?(): Promise<Array<{ opened: boolean; close(): Promise<void> }>>;
+            };
+          };
+          const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T | undefined> =>
+            Promise.race([
+              p.catch(() => undefined),
+              new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), ms)),
+            ]);
+          let closedHandles = 0;
+          try {
+            if (typeof nav.usb?.getDevices === 'function') {
+              for (const dev of await nav.usb.getDevices()) {
+                if (!dev.opened) continue;
+                const ifaces = dev.configuration?.interfaces ?? [];
+                for (const iface of ifaces) {
+                  if (iface.claimed !== false && typeof dev.releaseInterface === 'function') {
+                    await withTimeout(dev.releaseInterface(iface.interfaceNumber), 400);
+                  }
+                }
+                await withTimeout(dev.close(), 600);
+                closedHandles += 1;
+              }
+            }
+          } catch {
+            // ignore WebUSB teardown errors
+          }
+          try {
+            if (typeof nav.hid?.getDevices === 'function') {
+              for (const dev of await nav.hid.getDevices()) {
+                if (!dev.opened) continue;
+                await withTimeout(dev.close(), 600);
+                closedHandles += 1;
+              }
+            }
+          } catch {
+            // ignore WebHID teardown errors
+          }
+          result = { suspended: true, closedHandles, reason: String(params.reason ?? 'host-suspend') };
+          break;
+        }
+        case 'getHardwareStatus': {
+          const snap = useAppStore.getState();
+          const nav = navigator as unknown as {
+            usb?: { getDevices?(): Promise<Array<{ opened: boolean }>> };
+            hid?: { getDevices?(): Promise<Array<{ opened: boolean }>> };
+          };
+          let openedProbeCount = 0;
+          try {
+            if (typeof nav.usb?.getDevices === 'function') {
+              openedProbeCount += (await nav.usb.getDevices()).filter((d) => d.opened).length;
+            }
+          } catch {
+            // ignore
+          }
+          try {
+            if (typeof nav.hid?.getDevices === 'function') {
+              openedProbeCount += (await nav.hid.getDevices()).filter((d) => d.opened).length;
+            }
+          } catch {
+            // ignore
+          }
+          result = {
+            hardwareConnected: Boolean(snap.isConnected) || openedProbeCount > 0,
+            isConnected: Boolean(snap.isConnected),
+            openedProbeCount,
+          };
           break;
         }
         case 'resumeHardwareProbe': {

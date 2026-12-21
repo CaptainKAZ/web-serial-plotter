@@ -294,15 +294,43 @@ export class PlotterWebviewHost implements vscode.WebviewViewProvider, vscode.Di
   }
 
   async suspendHardwareProbe(reason: string): Promise<void> {
-    const leader = this.getLeaderClient();
-    if (!leader) return;
-    await this.sendRpcToClient(leader, 'suspendHardwareProbe', { reason }, 5000);
+    const allClients = Array.from(this.clientsById.values());
+    if (allClients.length === 0) return;
+    await Promise.allSettled(
+      allClients.map((client) =>
+        this.sendRpcToClient(client, 'suspendHardwareProbe', { reason }, 5000)
+      )
+    );
   }
 
   async resumeHardwareProbe(): Promise<void> {
     const leader = this.getLeaderClient();
     if (!leader) return;
     await this.sendRpcToClient(leader, 'resumeHardwareProbe', {}, 8000);
+  }
+
+  async getHardwareStatus(): Promise<{ hardwareConnected: boolean; openedProbeCount: number }> {
+    const allClients = Array.from(this.clientsById.values());
+    if (allClients.length === 0) {
+      return { hardwareConnected: false, openedProbeCount: 0 };
+    }
+    const results = await Promise.allSettled(
+      allClients.map((client) =>
+        this.sendRpcToClient(client, 'getHardwareStatus', {}, 1500)
+      )
+    );
+    let hardwareConnected = false;
+    let openedProbeCount = 0;
+    for (const r of results) {
+      if (r.status === 'fulfilled' && r.value && typeof r.value === 'object') {
+        const obj = r.value as { hardwareConnected?: boolean; openedProbeCount?: number };
+        if (obj.hardwareConnected) hardwareConnected = true;
+        if (typeof obj.openedProbeCount === 'number' && Number.isFinite(obj.openedProbeCount)) {
+          openedProbeCount += obj.openedProbeCount;
+        }
+      }
+    }
+    return { hardwareConnected: hardwareConnected || openedProbeCount > 0, openedProbeCount };
   }
 
   async invokeTool(toolName: string, args: Record<string, unknown>): Promise<unknown> {

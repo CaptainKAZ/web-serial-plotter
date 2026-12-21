@@ -31,7 +31,14 @@ export interface SerialPlotterExtensionApi {
   configureMathViews?(config: Record<string, unknown>): Promise<unknown>;
   getChannelStats?(channels?: string[]): Promise<unknown>;
   getFftReport?(channel?: string, options?: Record<string, unknown>): Promise<unknown>;
-  getStatus?(): Promise<{ connected: boolean; mode?: string; probeLocked?: boolean; elfLoaded?: string }>;
+  getStatus?(): Promise<{
+    connected: boolean;
+    hardwareConnected?: boolean;
+    openedProbeCount?: number;
+    mode?: string;
+    probeLocked?: boolean;
+    elfLoaded?: string;
+  }>;
 }
 
 export interface EncodedDecodedBatch {
@@ -110,6 +117,7 @@ export type HostToWebviewMessage =
         | 'exportCsv'
         | 'suspendHardwareProbe'
         | 'resumeHardwareProbe'
+        | 'getHardwareStatus'
         | 'invokeTool'
         | 'exportSnapshot'
         | 'importSnapshot'
