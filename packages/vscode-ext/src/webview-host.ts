@@ -333,7 +333,23 @@ export class PlotterWebviewHost implements vscode.WebviewViewProvider, vscode.Di
     return { hardwareConnected: hardwareConnected || openedProbeCount > 0, openedProbeCount };
   }
 
+  hasActiveClient(): boolean {
+    return this.clientsById.size > 0;
+  }
+
   async invokeTool(toolName: string, args: Record<string, unknown>): Promise<unknown> {
+    // Read-only telemetry queries must never force-open the 3 default workbench panels
+    // when the user has not opened ARES Plotter yet (e.g. Perfetto / MCP background checks).
+    if (
+      this.clientsById.size === 0 &&
+      (toolName === 'get_channel_stats' || toolName === 'get_fft_report')
+    ) {
+      return {
+        active: false,
+        channels: [],
+        message: 'ARES Plotter is not open.',
+      };
+    }
     const leader = await this.ensureLeaderReady();
     return this.sendRpcToClient(leader, 'invokeTool', { toolName, args });
   }
