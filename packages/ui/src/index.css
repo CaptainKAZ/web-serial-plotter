@@ -2,6 +2,12 @@
 @source ".";
 @import "@xterm/xterm/css/xterm.css";
 
+@theme {
+  --font-mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", SFMono-Regular, Menlo, Monaco,
+    Consolas, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei",
+    "Liberation Mono", "Courier New", monospace;
+}
+
 @layer base {
   :root {
     --bg-canvas: #eef2f6;
