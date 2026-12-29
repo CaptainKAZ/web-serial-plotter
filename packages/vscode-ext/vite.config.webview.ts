@@ -14,6 +14,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   root: __dirname,
   base: './',
+  define: { __PLOTTER_HARDWARE_ONLY__: 'true' },
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

@@ -1,3 +1,4 @@
+import { availableSources } from './sources';
 import { toast } from 'sonner';
 import {
   AresAckStatus,
@@ -441,6 +442,7 @@ class AppController {
       ] as const;
 
       for (const k of allowedKeys) {
+        if (k === 'dataSource' && !availableSources.includes(String(patch[k]))) continue;
         if (k in patch && patch[k] !== undefined) {
           next[k] = patch[k];
         }
@@ -1149,6 +1151,7 @@ class AppController {
 
   async connect(options?: {
     autoSelectAuthorized?: boolean;
+    forceChooser?: boolean;
     deviceId?: string;
   }): Promise<void> {
     if (!this.isLeader && this.hostBridge?.requestRemoteAction) {
@@ -1186,7 +1189,7 @@ class AppController {
           typeof navigator !== 'undefined' &&
           Boolean((navigator as unknown as { hid?: unknown }).hid || navigator.usb)));
     const canUseBrowserSerial =
-      st.dataSource === 'webserial' && typeof navigator !== 'undefined' && Boolean(navigator.serial);
+      st.dataSource === 'webserial' && typeof navigator !== 'undefined' && 'serial' in navigator;
 
     if (
       this.hostBridge?.hostMode === 'vscode' &&

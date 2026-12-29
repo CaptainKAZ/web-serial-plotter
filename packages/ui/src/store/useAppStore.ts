@@ -1,3 +1,4 @@
+import { availableSources, hardwareOnly } from '../sources';
 import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import type {
@@ -466,7 +467,7 @@ export const useAppStore = create<AppStoreState>()(
     (set, get) => ({
       locale: detectInitialLocale(),
       theme: 'dark',
-      dataSource: 'simulated',
+      dataSource: hardwareOnly ? 'webserial' : 'simulated',
       protocol: 'default',
       customParserCode: DEFAULT_CUSTOM_PARSER,
       maxBufferPoints: 120_000,
@@ -537,7 +538,9 @@ export const useAppStore = create<AppStoreState>()(
       toggleLocale: () => set({ locale: get().locale === 'zh-CN' ? 'en-US' : 'zh-CN' }),
       setTheme: (theme) => set({ theme }),
       toggleTheme: () => set({ theme: get().theme === 'dark' ? 'light' : 'dark' }),
-      setDataSource: (dataSource) => set({ dataSource }),
+      setDataSource: (dataSource) => {
+        if (availableSources.includes(dataSource)) set({ dataSource });
+      },
       setProtocol: (protocol) => {
         const isBinaryProto = protocol === 'justfloat' || protocol === 'aresplot';
         const curMode = get().terminalMode;
@@ -825,6 +828,8 @@ export const useAppStore = create<AppStoreState>()(
         return {
           ...currentState,
           ...p,
+          dataSource: p.dataSource && availableSources.includes(p.dataSource)
+            ? p.dataSource : currentState.dataSource,
           simConfig: { ...currentState.simConfig, ...(p.simConfig || {}) },
           serialConfig: { ...currentState.serialConfig, ...(p.serialConfig || {}) },
           rttConfig: { ...currentState.rttConfig, ...(p.rttConfig || {}) },

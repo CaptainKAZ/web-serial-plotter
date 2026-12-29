@@ -1,3 +1,4 @@
+import { availableSources, hardwareOnly } from '../../sources';
 import React, { useRef, useState } from 'react';
 import {
   Cable,
@@ -414,14 +415,14 @@ export const ControlSidebar: React.FC = () => {
           </div>
 
           {/* Data Source Switcher */}
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--bg-inset)] border border-[var(--border-card)]">
+          <div className={`grid ${hardwareOnly ? 'grid-cols-2' : 'grid-cols-3'} gap-1 p-1 rounded-xl bg-[var(--bg-inset)] border border-[var(--border-card)]`}>
             {(
               [
                 ['simulated', Radio, 'SIM'],
                 ['webserial', Cable, 'UART'],
                 ['rtt', Cpu, 'RTT'],
               ] as Array<[DataSourceType, React.ElementType, string]>
-            ).map(([ds, Icon, label]) => {
+            ).filter(([ds]) => availableSources.includes(ds)).map(([ds, Icon, label]) => {
               const active = dataSource === ds;
               return (
                 <button
@@ -541,7 +542,7 @@ export const ControlSidebar: React.FC = () => {
         </section>
 
         {/* 2. Transport-Specific Settings Section */}
-        {dataSource === 'simulated' && (
+        {!hardwareOnly && dataSource === 'simulated' && (
           <section className="space-y-2">
             <span className="text-[11px] font-semibold tracking-wide text-[var(--text-secondary)] px-0.5 block">
               {t.sidebar.simSettings}
