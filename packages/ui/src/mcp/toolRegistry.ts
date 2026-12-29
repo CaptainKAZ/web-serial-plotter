@@ -10,6 +10,7 @@ import {
   type ThemeMode,
 } from '@plotter/core';
 import { appController } from '../controller';
+import { availableSources, hardwareOnly } from '../sources';
 import {
   evaluateCaptureReadiness,
   type PanelId,
@@ -90,7 +91,7 @@ export function createWebMcpTools(): WebMcpToolDefinition[] {
           maxBufferPoints: st.maxBufferPoints,
           channels: st.channels,
           latestValues: appController.ringBuffer.getLatestValues(),
-          simConfig: st.simConfig,
+          ...(!hardwareOnly && { simConfig: st.simConfig }),
           serialConfig: st.serialConfig,
           rttConfig: st.rttConfig,
           rttControlBlock: st.rttControlBlock,
@@ -130,24 +131,27 @@ export function createWebMcpTools(): WebMcpToolDefinition[] {
 
     {
       name: 'configure_datasource',
-      description:
+      description: hardwareOnly
+        ? 'Configure UART (webserial) or RTT (rtt) and its hardware parameters.'
+        :
         'Select and configure the active data source ("simulated", "webserial", or "rtt") and its parameters (baudRate, framing, ST-Link/CMSIS-DAP probeType, SWD clock, RTT channel & RAM scan range, or simulated signal generator settings).',
       inputSchema: {
         type: 'object',
         properties: {
           dataSource: {
             type: 'string',
-            enum: ['simulated', 'webserial', 'rtt'],
+            enum: availableSources,
             description: 'Target data source type.',
           },
           maxBufferPoints: {
             type: 'number',
             description: 'Ring buffer point capacity (1000 to 5000000).',
           },
-          // Simulated options
-          simChannels: { type: 'number', description: 'Simulated channel count (1..48).' },
-          simFrequencyHz: { type: 'number', description: 'Simulated sampling rate in Hz.' },
-          simAmplitude: { type: 'number', description: 'Simulated sine wave amplitude.' },
+          ...(!hardwareOnly && {
+            simChannels: { type: 'number', description: 'Simulated channel count (1..48).' },
+            simFrequencyHz: { type: 'number', description: 'Simulated sampling rate in Hz.' },
+            simAmplitude: { type: 'number', description: 'Simulated sine wave amplitude.' },
+          }),
           // WebSerial options
           baudRate: { type: 'number', description: 'UART baud rate (e.g. 115200, 921600, 2000000).' },
           dataBits: { type: 'number', enum: [7, 8] },
@@ -173,6 +177,10 @@ export function createWebMcpTools(): WebMcpToolDefinition[] {
       },
       execute: async (args) => {
         const st = useAppStore.getState();
+        if (hardwareOnly && ((args.dataSource !== undefined && !availableSources.includes(String(args.dataSource))) ||
+            ['simChannels', 'simFrequencyHz', 'simAmplitude'].some(key => key in args))) {
+          throw new Error('Only UART and RTT are available in VS Code.');
+        }
         if (args.dataSource) {
           if (st.isRecording) await appController.stopRecording();
           if (st.isConnected && st.dataSource !== 'simulated' && args.dataSource !== st.dataSource) {
@@ -227,7 +235,7 @@ export function createWebMcpTools(): WebMcpToolDefinition[] {
         return {
           ok: true,
           dataSource: updated.dataSource,
-          simConfig: updated.simConfig,
+          ...(!hardwareOnly && { simConfig: updated.simConfig }),
           serialConfig: updated.serialConfig,
           rttConfig: updated.rttConfig,
         };
